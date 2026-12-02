@@ -1,5 +1,5 @@
 import { addDays, format } from "date-fns";
-import { isPostponed, type SurveyCase, type SurveyorLeave } from "@shared/schema";
+import { isPostponed, occupiesHalf, type SurveyCase, type SurveyorLeave } from "@shared/schema";
 
 export type SlotRecommendation = { date: string; time: string; afternoon: boolean; daysAhead: number };
 
@@ -37,11 +37,12 @@ export function recommendSlot(opts: {
   for (let i = 1; i <= 730; i++) {
     const date = format(addDays(today, i), "yyyy-MM-dd");
     if ((after && date <= after) || !isWorkday(date)) continue;
-    const hours = mine.filter((c) => c.surveyDate === date).map((c) => hourOf(c.scheduledTime) ?? 9);
-    if (!hours.some((h) => h < 12) && !onLeave(leaves, surveyor, date, "08:00", "12:00")) {
+    // 多日作業佔的日子也算有排
+    const amBusy = mine.some((c) => occupiesHalf(c, date, "am")), pmBusy = mine.some((c) => occupiesHalf(c, date, "pm"));
+    if (!amBusy && !onLeave(leaves, surveyor, date, "08:00", "12:00")) {
       return { date, time: MORNING, afternoon: false, daysAhead: i };
     }
-    if (i > AFTERNOON_AFTER_DAYS && !hours.some((h) => h >= 12) && !onLeave(leaves, surveyor, date, "13:00", "17:00")) {
+    if (i > AFTERNOON_AFTER_DAYS && !pmBusy && !onLeave(leaves, surveyor, date, "13:00", "17:00")) {
       return { date, time: AFTERNOON, afternoon: true, daysAhead: i };
     }
   }

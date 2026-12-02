@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useToday, useOnDayChange } from "@/lib/use-today";
-import { fmtDate, fmtDateTime, fmtMonth } from "@/lib/date-style";
+import { fmtCaseDate, fmtDate, fmtDateTime, fmtMonth } from "@/lib/date-style";
 import { useQuery } from "@tanstack/react-query";
 import { 
   format, 
@@ -22,12 +22,13 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { isPostponed, isPostponePending, subsOf, type SurveyCase, type Surveyor, type SurveyorLeave } from "@shared/schema";
+import { isMultiDay, isPostponed, isPostponePending, subsOf, type SurveyCase, type Surveyor, type SurveyorLeave } from "@shared/schema";
+import { useCaseDays } from "@/lib/multiday";
 import { LeaveForm, leaveStyle, leaveBarClass } from "@/components/leave-form";
 import { applicantText } from "@/lib/receive";
 import { surveyorColorStyle } from "@/lib/surveyor-colors";
 import { useWorkdays } from "@/hooks/use-workdays";
-import { useReschedule, DRAG_TYPE } from "@/lib/reschedule";
+import { useReschedule, DRAG_TYPE, DRAG_DAY, dropStartDate } from "@/lib/reschedule";
 import { useSurveyorVisibility, ASSISTANTS_KEY } from "@/lib/surveyor-visibility";
 import { assistantLeavesOn, useAssistants } from "@/lib/assistants";
 import { SurveyorVisibilityMenu } from "@/components/surveyor-visibility-menu";
@@ -96,6 +97,7 @@ export function CalendarView({
   const setCompact = (v: boolean) => { setCompactState(v); try { localStorage.setItem("ms-cal-compact", v ? "1" : "0"); } catch { /* 只影響這次 */ } };
   const [editWorkdays, setEditWorkdays] = useState(false);
   const { info: dayInfo } = useWorkdays();
+  const { workDates, dayTag } = useCaseDays();
   // 開關與內容分開：關閉時保留內容，淡出動畫期間標題不會變空白
   const [openLeave, setOpenLeave] = useState<SurveyorLeave | null>(null);
   const [leaveOpen, setLeaveOpen] = useState(false);
@@ -158,23 +160,27 @@ export function CalendarView({
       if (isPostponed(c)) return;
       if (surveyorFilter && surveyorFilter !== "all" && c.surveyor !== surveyorFilter) return;
       if (caseTypeFilter && caseTypeFilter !== "all" && c.caseType !== caseTypeFilter) return;
-      map.set(c.surveyDate, (map.get(c.surveyDate) || 0) + 1);
+      workDates(c).forEach((d) => map.set(d, (map.get(d) || 0) + 1));   // 多日作業每一天都算
     });
     return map;
-  }, [cases, surveyorFilter, caseTypeFilter]);
+  }, [cases, surveyorFilter, caseTypeFilter, workDates]);
 
   const casesByDate = useMemo(() => {
     const map = new Map<string, SurveyCase[]>();
     filteredCases.forEach((c) => {
-      const dateKey = c.surveyDate;
-      if (!map.has(dateKey)) map.set(dateKey, []);
-      map.get(dateKey)!.push(c);
+      // 多日作業出現在每個工作天
+      workDates(c).forEach((dateKey) => {
+        if (!map.has(dateKey)) map.set(dateKey, []);
+        map.get(dateKey)!.push(c);
+      });
     });
-    map.forEach((cases) => {
-      cases.sort((a, b) => a.scheduledTime.localeCompare(b.scheduledTime));
+    // 多日作業接續的日子排最前面（整天都在做）
+    map.forEach((cases, d) => {
+      const t = (c: SurveyCase) => (c.surveyDate < d ? "00:00" : c.scheduledTime);
+      cases.sort((a, b) => t(a).localeCompare(t(b)));
     });
     return map;
-  }, [filteredCases]);
+  }, [filteredCases, workDates]);
 
   // 篩選測量員時，請假也只顯示該測量員的
   const filteredLeaves = useMemo(
@@ -383,7 +389,7 @@ export function CalendarView({
               onDrop={(e) => {
                 e.preventDefault(); setDropKey(null);
                 const c = cases.find((x) => x.id === e.dataTransfer.getData(DRAG_TYPE));
-                if (c) move(c, { date: dateKey });
+                if (c) move(c, { date: dropStartDate(c, e, dateKey) });
               }}
               data-testid={`calendar-day-${dateKey}`}
             >
@@ -446,6 +452,7 @@ export function CalendarView({
               {compact && (
                 <CompactDay
                   cases={dayCases}
+                  day={dateKey}
                   leaves={leavesByDate.get(dateKey) || []}
                   surveyors={surveyorsList}
                   colors={surveyorColors}
@@ -473,6 +480,7 @@ export function CalendarView({
                         onClick={() => onCaseClick(c)}
                         draggable
                         wrap
+                        day={dateKey}
                       />
                     ))}
                   </div>
@@ -675,7 +683,8 @@ export function CalendarView({
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <span className="text-xs font-medium opacity-70">{c.scheduledTime}</span>
+                              <span className="text-xs font-medium opacity-70">{detailDay && c.surveyDate < detailDay.dateKey ? "整天" : c.scheduledTime}</span>
+                              {isMultiDay(c) && <Badge variant="outline" className="text-xs px-1 py-0 h-4 border-violet-400 text-violet-700 dark:text-violet-300">{dayTag(c, detailDay?.dateKey)}・{fmtCaseDate(c)}</Badge>}
                               <Badge variant="outline" className="text-xs px-1 py-0 h-4">{c.caseType}</Badge>
                               {isPostponed(c) && (
                                 <Badge className="text-xs px-1 py-0 h-4 bg-amber-500 hover:bg-amber-500 text-white">{isPostponePending(c) ? "延期・未排日期" : `延期至 ${c.postponedToDate?.slice(5).replace("-", "/")}`}</Badge>
@@ -722,6 +731,7 @@ export function CaseChip({
   onClick,
   wrap,
   draggable,
+  day,
 }: {
   surveyCase: SurveyCase;
   colorClass: string;
@@ -729,8 +739,11 @@ export function CaseChip({
   onClick: () => void;
   wrap?: boolean;   // 排班表：內容換行完整顯示，不截斷
   draggable?: boolean;   // 可拖到別的日期（或排班表的別的時段）改期
+  day?: string;   // 畫在哪一天（多日作業標「第 2/3 天」）
 }) {
   const [tooltipStyle, setTooltipStyle] = useState<React.CSSProperties | null>(null);
+  const { dayTag } = useCaseDays();
+  const tag = dayTag(c, day), cont = !!day && isMultiDay(c) && day > c.surveyDate;   // cont：多日作業接續的日子
 
   const handleMouseEnter = (e: React.MouseEvent<HTMLButtonElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -757,7 +770,7 @@ export function CaseChip({
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
         draggable={draggable && !isPostponed(c)}
-        onDragStart={(e) => { setTooltipStyle(null); e.dataTransfer.setData(DRAG_TYPE, c.id); e.dataTransfer.effectAllowed = "move"; }}
+        onDragStart={(e) => { setTooltipStyle(null); e.dataTransfer.setData(DRAG_TYPE, c.id); if (day) e.dataTransfer.setData(DRAG_DAY, day); e.dataTransfer.effectAllowed = "move"; }}
         className={cn(
           "w-full text-left text-xs px-1.5 py-0.5 rounded border hover-elevate",
           wrap ? "whitespace-normal break-words leading-snug" : "truncate",
@@ -769,7 +782,8 @@ export function CaseChip({
         data-testid={`case-${c.id}`}
       >
         {isPostponed(c) && <span className="no-underline font-semibold text-amber-700 dark:text-amber-400 mr-1">{isPostponePending(c) ? "延期未排" : "延期"}</span>}
-        {c.scheduledTime} {c.caseType} {c.landParcel}
+        {tag && <span className="font-semibold text-violet-700 dark:text-violet-300 mr-1" data-testid={`multi-tag-${c.id}`}>{tag}</span>}
+        {cont ? "" : `${c.scheduledTime} `}{c.caseType} {c.landParcel}
         {subsOf(c).length > 0 && <span className="font-semibold ml-0.5">＋{subsOf(c).length}</span>}
         {c.agent && <span className="opacity-70">・{c.agent}</span>}
       </button>
@@ -784,7 +798,7 @@ export function CaseChip({
           <div className="space-y-1 text-muted-foreground">
             <div className="flex gap-3">
               <span className="shrink-0 w-12">時間</span>
-              <span className="text-foreground font-medium">{c.scheduledTime}</span>
+              <span className="text-foreground font-medium">{isMultiDay(c) ? `${fmtCaseDate(c)}（第一天 ${c.scheduledTime} 起，${dayTag(c).replace("多日 ", "共 ")}）` : c.scheduledTime}</span>
             </div>
             <div className="flex gap-3">
               <span className="shrink-0 w-12">類型</span>
@@ -855,8 +869,9 @@ function DayBadge({ info, weekday, dim, testId }: { info: WorkdayInfo; weekday: 
 
 // 精簡模式的一天：每位有案件或請假的測量員一行，顯示各案件的時間與請假類別；點一下開當天明細
 const LEAVE_SHORT: Record<string, string> = { "休假": "休", "出差": "差", "上課": "課" };
-function CompactDay({ cases, leaves, surveyors, colors, dimmed, onOpen, isDim, twoCols, testId }: {
+function CompactDay({ cases, day, leaves, surveyors, colors, dimmed, onOpen, isDim, twoCols, testId }: {
   cases: SurveyCase[];
+  day: string;
   leaves: SurveyorLeave[];
   surveyors: Surveyor[];
   colors: Record<string, string>;
@@ -883,7 +898,7 @@ function CompactDay({ cases, leaves, surveyors, colors, dimmed, onOpen, isDim, t
             onClick={onOpen}
             className={cn("w-full min-w-0 flex items-center gap-1 text-xs leading-[18px] rounded px-0.5 hover:bg-muted text-left", isDim?.(name) && "opacity-30")}
             title={[
-              ...list.map((c) => `${c.scheduledTime} ${c.caseType} ${c.landParcel}${isPostponed(c) ? "（延期）" : ""}`),
+              ...list.map((c) => `${c.surveyDate < day ? "整天" : c.scheduledTime} ${c.caseType} ${c.landParcel}${isMultiDay(c) ? `（多日 ${fmtCaseDate(c)}）` : ""}${isPostponed(c) ? "（延期）" : ""}`),
               ...lv.map((l) => `${l.leaveType || "休假"} ${leavePeriod(l)}${l.reason ? `（${l.reason}）` : ""}`),
             ].join("\n")}
           >
@@ -897,7 +912,7 @@ function CompactDay({ cases, leaves, surveyors, colors, dimmed, onOpen, isDim, t
             <span className="ml-auto flex gap-0.5 shrink-0">
               {active.map((c) => (
                 <span key={c.id} className={cn("rounded border px-1 text-[10px] tabular-nums leading-4", colors[name])}>
-                  {(c.scheduledTime.match(/(\d{1,2}):(\d{2})/)?.[0] ?? c.scheduledTime).replace(/^0/, "")}
+                  {c.surveyDate < day ? "整天" : (c.scheduledTime.match(/(\d{1,2}):(\d{2})/)?.[0] ?? c.scheduledTime).replace(/^0/, "")}{isMultiDay(c) && c.surveyDate === day ? "→" : ""}
                 </span>
               ))}
             </span>

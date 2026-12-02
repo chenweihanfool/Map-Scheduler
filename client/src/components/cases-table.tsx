@@ -1,6 +1,6 @@
 import { useState, useMemo } from "react";
 import { deleteCase, restoreCase, useUndoToast } from "@/lib/undo";
-import { fmtDate } from "@/lib/date-style";
+import { fmtCaseDate } from "@/lib/date-style";
 import { useMutation } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { zhTW } from "date-fns/locale";
@@ -264,7 +264,7 @@ export function CasesTable({ cases, isLoading, onEdit, dimPastCases }: CasesTabl
           </TableHeader>
           <TableBody>
             {sortedCases.map((surveyCase, index) => {
-              const isPast = dimPastCases && surveyCase.surveyDate < todayStr;
+              const isPast = dimPastCases && (surveyCase.endDate && surveyCase.endDate > surveyCase.surveyDate ? surveyCase.endDate : surveyCase.surveyDate) < todayStr;
               return (
               <TableRow 
                 key={surveyCase.id} 
@@ -292,7 +292,7 @@ export function CasesTable({ cases, isLoading, onEdit, dimPastCases }: CasesTabl
                   {surveyCase.surveyor}
                 </TableCell>
                 <TableCell data-testid={`text-date-${surveyCase.id}`}>
-                  {surveyCase.surveyDate ? fmtDate(surveyCase.surveyDate) : "-"}
+                  {surveyCase.surveyDate ? fmtCaseDate(surveyCase) : "-"}
                 </TableCell>
                 <TableCell data-testid={`text-time-${surveyCase.id}`}>
                   {surveyCase.scheduledTime}

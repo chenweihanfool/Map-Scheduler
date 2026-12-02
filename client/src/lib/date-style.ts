@@ -76,3 +76,11 @@ export function parseDateInput(text: string): string | null {
   if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
   return toIso(dt);
 }
+
+// 案件日期：單日「115/12/03」；多日「115/12/03–12/05」（同年省略年份）
+export function fmtCaseDate(c: { surveyDate: string; endDate?: string | null }, opts: { weekday?: boolean } = {}): string {
+  const first = fmtDate(c.surveyDate, opts);
+  if (!c.endDate || c.endDate <= c.surveyDate) return first;
+  const last = fmtDate(c.endDate, opts);
+  return `${first}–${c.endDate.slice(0, 4) === c.surveyDate.slice(0, 4) ? last.replace(/^\d+\//, "") : last}`;
+}

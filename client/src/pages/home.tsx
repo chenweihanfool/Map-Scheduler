@@ -26,10 +26,20 @@ import { isPostponePending, type SurveyCase, type Surveyor, type SystemSettings 
 import { useToast } from "@/hooks/use-toast";
 import { surveyorColorStyle } from "@/lib/surveyor-colors";
 
-const APP_VERSION = "v2.37.2";
-const RELEASE_DATE = "2026-11-18";
+const APP_VERSION = "v2.38.0";
+const RELEASE_DATE = "2026-12-02";
 
 const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: "v2.38.0",
+    date: "2026-12-02",
+    items: [
+      "大案件可以排多日作業：新增或修改案件時，日期旁按「多日」再選最後一天（平常照舊只選一天），會顯示共幾個工作天",
+      "月曆、排班表、手機版會在每個工作天顯示這件，標「第 2/3 天」；接續的日子算整天（上午、下午都佔），週末與國定假日跳過",
+      "檢查時段衝突、請假衝突、最近空檔推薦都會看整段期間；拖曳改期或延期時整段平移，天數不變",
+      "案件清單、詳細資料、搜尋、報表的日期顯示成「115/12/03–12/05」",
+    ],
+  },
   {
     version: "v2.37.2",
     date: "2026-11-18",

@@ -110,6 +110,7 @@ export const surveyCases = pgTable("survey_cases", {
   agent: text("agent"), // 代理人（選填）
   surveyor: text("surveyor").notNull(), // 測量員
   surveyDate: text("survey_date").notNull(), // 日期 (YYYY-MM-DD format)
+  endDate: text("end_date"), // 多日作業的最後一天（YYYY-MM-DD）；空白＝只有一天
   scheduledTime: text("scheduled_time").notNull(), // 排件時間
   longitude: doublePrecision("longitude"), // 經度
   latitude: doublePrecision("latitude"), // 緯度
@@ -157,6 +158,41 @@ export const postponeSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal("")),
   time: z.string().optional().default(""),
 });
+
+// ── 多日作業：surveyDate 是第一天、endDate 是最後一天（空白或不晚於第一天＝單日）──
+const isoUTC = (d: string) => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)));
+export const addDaysIso = (d: string, n: number) => new Date(isoUTC(d) + n * 86400000).toISOString().slice(0, 10);
+export const daysBetween = (a: string, b: string) => Math.round((isoUTC(b) - isoUTC(a)) / 86400000);
+export const MAX_CASE_DAYS = 31;
+type DayRange = { surveyDate: string; endDate?: string | null };
+export const lastDateOf = (c: DayRange) => (c.endDate && c.endDate > c.surveyDate ? c.endDate : c.surveyDate);
+export const isMultiDay = (c: DayRange) => lastDateOf(c) > c.surveyDate;
+export const coversDate = (c: DayRange, d: string) => d >= c.surveyDate && d <= lastDateOf(c);
+// 第一天到最後一天的每個日期（含假日；要只看工作日請自行過濾）
+export function caseDates(c: DayRange): string[] {
+  const n = Math.min(daysBetween(c.surveyDate, lastDateOf(c)), MAX_CASE_DAYS - 1);
+  return Array.from({ length: n + 1 }, (_, i) => addDaysIso(c.surveyDate, i));
+}
+// 這件在某天某半天是否有排：第一天從排件時間那半天開始，之後的日子整天都算
+export function occupiesHalf(c: DayRange & { scheduledTime: string }, d: string, half: "am" | "pm"): boolean {
+  if (!coversDate(c, d)) return false;
+  if (d > c.surveyDate) return true;
+  const m = c.scheduledTime.match(/(\d{1,2}):(\d{2})/);
+  let h = m ? Number(m[1]) : 9;
+  if (/下午|晚上/.test(c.scheduledTime) && h < 12) h += 12;
+  const startHalf = h < 12 ? "am" : "pm";
+  return half === startHalf || (startHalf === "am" && isMultiDay(c));
+}
+// 改了第一天但沒指定最後一天時，最後一天跟著平移（天數不變）；最後一天不晚於第一天就清空
+export function fixEndDate(cur: DayRange | null | undefined, data: { surveyDate?: string; endDate?: string | null }) {
+  if (data.surveyDate && data.endDate === undefined && cur && isMultiDay(cur) && data.surveyDate !== cur.surveyDate) {
+    data.endDate = addDaysIso(lastDateOf(cur), daysBetween(cur.surveyDate, data.surveyDate));
+  }
+  const start = data.surveyDate ?? cur?.surveyDate;
+  if (data.endDate !== undefined && (!data.endDate || !start || data.endDate <= start)) data.endDate = null;
+  if (data.endDate && start && daysBetween(start, data.endDate) >= MAX_CASE_DAYS) data.endDate = addDaysIso(start, MAX_CASE_DAYS - 1);
+  return data;
+}
 
 export type InsertSurveyCase = z.infer<typeof insertSurveyCaseSchema>;
 export type UpdateSurveyCase = z.infer<typeof updateSurveyCaseSchema>;

@@ -22,6 +22,9 @@ import {
   postponeSchema,
   isPostponed,
   workdayOverrideSchema,
+  fixEndDate,
+  lastDateOf,
+  isMultiDay,
 } from "@shared/schema";
 import { processCoordinateLookup, lookupCoordinates } from "./coordinate-service";
 
@@ -226,6 +229,7 @@ export async function registerRoutes(
         });
       }
 
+      fixEndDate(null, validationResult.data);   // 多日作業：最後一天不晚於第一天就當單日
       // Try to get coordinates, but allow case creation even without coordinates
       const landParcel = validationResult.data.landParcel;
       const coordinates = await lookupCoordinates(landParcel);
@@ -280,6 +284,8 @@ export async function registerRoutes(
       }
 
       if (validationResult.data.scheduledTime) validationResult.data.scheduledTime = normalizeTime(validationResult.data.scheduledTime) ?? validationResult.data.scheduledTime;
+      // 多日作業：只改第一天（拖曳改期、改日期）時最後一天跟著平移，天數不變
+      if (validationResult.data.surveyDate || validationResult.data.endDate !== undefined) fixEndDate(await storage.getCase(req.params.id), validationResult.data);
       const surveyCase = await storage.updateCase(req.params.id, validationResult.data);
       if (!surveyCase) {
         return res.status(404).json({ error: "Case not found" });
@@ -554,7 +560,9 @@ export async function registerRoutes(
     return allCases.filter(c => {
       if (c.surveyor !== surveyorName || isPostponed(c)) return false;   // 延期的原案件不算衝突
       const caseDateTime = `${c.surveyDate} ${c.scheduledTime}`;
-      return caseDateTime >= startDatetime && caseDateTime <= endDatetime;
+      // 多日作業：第一天的排件時間到最後一天下班前，和請假期間有重疊就算
+      const caseEnd = isMultiDay(c) ? `${lastDateOf(c)} 17:00` : caseDateTime;
+      return caseDateTime <= endDatetime && caseEnd >= startDatetime;
     });
   };
 

@@ -17,7 +17,8 @@ import { fmtDate } from "@/lib/date-style";
 import { hourOf } from "@/lib/recommend-date";
 import { useNonWorkdayGuard } from "@/components/nonworkday-alert";
 import { patchCase, StaleError, useUndoToast } from "@/lib/undo";
-import { isPostponed, type SurveyCase } from "@shared/schema";
+import { addDaysIso, daysBetween, isMultiDay, isPostponed, lastDateOf, type SurveyCase } from "@shared/schema";
+import { casesOverlap } from "@/lib/multiday";
 
 export type MoveTarget = { date: string; time?: string; surveyor?: string };
 const half = (t: string) => ((hourOf(t) ?? 9) < 12 ? "am" : "pm");
@@ -31,7 +32,7 @@ export function useReschedule() {
   const [clash, setClash] = useState<{ c: SurveyCase; to: Required<MoveTarget>; other: SurveyCase; run: () => void } | null>(null);
 
   const doMove = async (c: SurveyCase, to: Required<MoveTarget>, quiet?: boolean) => {
-    const before = { surveyDate: c.surveyDate, scheduledTime: c.scheduledTime, surveyor: c.surveyor };
+    const before = { surveyDate: c.surveyDate, endDate: c.endDate ?? null, scheduledTime: c.scheduledTime, surveyor: c.surveyor };
     try {
       const updated = await patchCase(c.id, { surveyDate: to.date, scheduledTime: to.time, surveyor: to.surveyor }, c.updatedAt);
       await queryClient.invalidateQueries({ queryKey: ["/api/cases"] });
@@ -59,7 +60,9 @@ export function useReschedule() {
     const to = { date: target.date, time: target.time ?? c.scheduledTime, surveyor: target.surveyor ?? c.surveyor };
     if (to.date === c.surveyDate && to.time === c.scheduledTime && to.surveyor === c.surveyor) return;
     const run = () => { doMove(c, to, opts.quiet).then((u) => opts.onDone?.(u)); };
-    const other = cases.find((x) => x.id !== c.id && !isPostponed(x) && x.surveyor === to.surveyor && x.surveyDate === to.date && half(x.scheduledTime) === half(to.time));
+    // 多日作業整段平移（伺服器也會平移最後一天），整段期間任何半天撞到都提醒
+    const moved = { surveyDate: to.date, endDate: isMultiDay(c) ? addDaysIso(lastDateOf(c), daysBetween(c.surveyDate, to.date)) : null, scheduledTime: to.time };
+    const other = cases.find((x) => x.id !== c.id && !isPostponed(x) && x.surveyor === to.surveyor && casesOverlap(moved, x));
     const check = () => (other ? setClash({ c, to, other, run }) : run());
     guard(to.date, check);
   };
@@ -74,7 +77,7 @@ export function useReschedule() {
               <AlertTriangle className="h-5 w-5 text-amber-500" />這個時段已有案件
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {clash && <>{clash.to.surveyor} {fmtDate(clash.to.date)} {half(clash.to.time) === "am" ? "上午" : "下午"}已有「{clash.other.scheduledTime} {clash.other.caseType} {clash.other.landParcel}」，仍要改到這個時段嗎？</>}
+              {clash && <>{clash.to.surveyor} {isMultiDay(clash.c) ? "這段期間" : `${fmtDate(clash.to.date)} ${half(clash.to.time) === "am" ? "上午" : "下午"}`}已有「{fmtDate(clash.other.surveyDate)} {clash.other.scheduledTime} {clash.other.caseType} {clash.other.landParcel}」，仍要改到這個時段嗎？</>}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -92,3 +95,9 @@ export function useReschedule() {
 
 // 拖曳用的資料格式
 export const DRAG_TYPE = "application/x-ms-case";
+export const DRAG_DAY = "application/x-ms-case-day";   // 從多日作業的第幾天拖起
+// 放到某天時新的第一天：從多日作業的第 N 天拖，就讓第 N 天落在放下的那天
+export function dropStartDate(c: SurveyCase, e: React.DragEvent, target: string) {
+  const from = e.dataTransfer.getData(DRAG_DAY);
+  return from && isMultiDay(c) ? addDaysIso(target, -daysBetween(c.surveyDate, from)) : target;
+}

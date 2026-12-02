@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { assistantLeavesOn, assistantStatus, assistantWarning, halfOfTime, useAssistants } from "@/lib/assistants";
+import { assistantLeavesOn, assistantStatus, assistantWarning, useAssistants } from "@/lib/assistants";
 import { useToday, useOnDayChange } from "@/lib/use-today";
 import { useQuery } from "@tanstack/react-query";
 import { addDays, addMonths, endOfMonth, format, startOfMonth, startOfWeek, isSameMonth } from "date-fns";
@@ -12,11 +12,12 @@ import { CaseFormDialog } from "@/components/case-form-dialog";
 import { PostponeDialog, ChangePostponeDateDialog, useCancelPostpone } from "@/components/postpone-dialog";
 import { useWorkdays } from "@/hooks/use-workdays";
 import { surveyorColorKey, COLOR_STYLES } from "@/lib/surveyor-colors";
-import { fmtDate } from "@/lib/date-style";
+import { fmtCaseDate, fmtDate } from "@/lib/date-style";
+import { useCaseDays } from "@/lib/multiday";
 import { applicantText, caseLabel } from "@/lib/receive";
 import { queryClient } from "@/lib/queryClient";
 import { cn } from "@/lib/utils";
-import { isPostponed, isPostponePending, subsOf, type Agent, type AssistantLeave, type SurveyCase, type Surveyor, type SurveyorLeave } from "@shared/schema";
+import { isMultiDay, lastDateOf, occupiesHalf, isPostponed, isPostponePending, subsOf, type Agent, type AssistantLeave, type SurveyCase, type Surveyor, type SurveyorLeave } from "@shared/schema";
 
 // 手機版：以「我的排程」為主的 App 式介面。新增、編輯等功能保留但放在次要位置
 const ME_KEY = "ms-me";
@@ -65,6 +66,7 @@ export default function MobileHome() {
   const { data: leaves = [] } = useQuery<SurveyorLeave[]>({ queryKey: ["/api/leaves"] });
   const { data: agents = [] } = useQuery<Agent[]>({ queryKey: ["/api/agents"] });
   const { info: dayInfo } = useWorkdays();
+  const { onDay, dayTag } = useCaseDays();
   const { assistants, leaves: asstLeaves } = useAssistants();
   const who = me === "*" ? "" : me;   // "*" = 只看全部
 
@@ -76,8 +78,10 @@ export default function MobileHome() {
 
   // 某人（或全部）在某天的案件與請假
   const itemsOn = (date: string, who: string): Item[] => {
-    const cs = cases.filter((c) => c.surveyDate === date && (!who || c.surveyor === who))
-      .sort((a, b) => timeOf(a.scheduledTime).localeCompare(timeOf(b.scheduledTime)));
+    // 多日作業每個工作天都列出，接續的日子排最前面
+    const t = (c: SurveyCase) => (c.surveyDate < date ? "00:00" : timeOf(c.scheduledTime));
+    const cs = cases.filter((c) => onDay(c, date) && (!who || c.surveyor === who))
+      .sort((a, b) => t(a).localeCompare(t(b)));
     const ls = leaves.filter((l) => (!who || l.surveyorName === who) && l.startDatetime.slice(0, 10) <= date && l.endDatetime.slice(0, 10) >= date);
     const extra: Item[] = [];
     if (who) {
@@ -85,7 +89,7 @@ export default function MobileHome() {
       (["am", "pm"] as const).forEach((h) => {
         const st = assistantStatus(me, date, h, assistants, asstLeaves);
         // 只在那個半天有排案件時提醒，沒排件的日子不用管
-        if (st.warn && cs.some((c) => !isPostponed(c) && halfOfTime(c.scheduledTime) === h)) extra.push({ kind: "asstWarn", key: `${date}${h}`, text: assistantWarning("你", st, h) });
+        if (st.warn && cs.some((c) => !isPostponed(c) && occupiesHalf(c, date, h))) extra.push({ kind: "asstWarn", key: `${date}${h}`, text: assistantWarning("你", st, h) });
       });
     } else {
       assistantLeavesOn(asstLeaves, date).forEach((l) => extra.push({ kind: "asst", l }));
@@ -101,11 +105,11 @@ export default function MobileHome() {
       if (items.length || i === 0) out.push({ date: d, items });
     }
     return out;
-  }, [cases, leaves, who, today, assistants, asstLeaves, surveyors]);
+  }, [cases, leaves, who, today, assistants, asstLeaves, surveyors, onDay]);
 
-  const nextCase = upcoming.flatMap((d) => d.items).find((x) => x.kind === "case" && !isPostponed(x.c) && (x.c.surveyDate > today || timeOf(x.c.scheduledTime) >= format(new Date(), "HH:mm"))) as { kind: "case"; c: SurveyCase } | undefined;
+  const nextCase = upcoming.flatMap((d) => d.items).find((x) => x.kind === "case" && !isPostponed(x.c) && (x.c.surveyDate > today || (x.c.surveyDate === today && timeOf(x.c.scheduledTime) >= format(new Date(), "HH:mm")))) as { kind: "case"; c: SurveyCase } | undefined;
   const weekEnd = iso(addDays(startOfWeek(base, { weekStartsOn: 1 }), 6));
-  const countBetween = (a: string, b: string) => cases.filter((c) => (!who || c.surveyor === who) && !isPostponed(c) && c.surveyDate >= a && c.surveyDate <= b).length;
+  const countBetween = (a: string, b: string) => cases.filter((c) => (!who || c.surveyor === who) && !isPostponed(c) && c.surveyDate <= b && lastDateOf(c) >= a).length;   // 多日作業跨到這段期間也算
 
   // 月曆：每天用小圓點表示件數，請假標紅
   const monthDays = useMemo(() => {
@@ -130,13 +134,13 @@ export default function MobileHome() {
   const onTouchEnd = () => { if (pull >= 64) refresh(); setPull(0); pullStart.current = null; };
   const agentOf = (c: SurveyCase) => agents.find((a) => a.name === c.agent?.trim());
 
-  const CaseCard = ({ c, showWho }: { c: SurveyCase; showWho?: boolean }) => {
-    const col = colorOf(c.surveyor), pp = isPostponed(c);
+  const CaseCard = ({ c, showWho, day }: { c: SurveyCase; showWho?: boolean; day?: string }) => {
+    const col = colorOf(c.surveyor), pp = isPostponed(c), cont = !!day && day > c.surveyDate, tag = dayTag(c, day);
     return (
       <button type="button" onClick={() => setDetail(c)} className={cn("w-full text-left flex gap-3 rounded-2xl bg-card p-3.5 shadow-sm ring-1 ring-black/5 dark:ring-white/10 active:scale-[0.99] transition", pp && "opacity-55")} data-testid={`m-case-${c.id}`}>
         <div className="w-14 shrink-0 text-center">
-          <div className="text-lg font-semibold tabular-nums leading-6">{timeOf(c.scheduledTime)}</div>
-          <div className="text-[11px] text-muted-foreground">{Number(timeOf(c.scheduledTime).slice(0, 2)) < 12 ? "上午" : "下午"}</div>
+          <div className="text-lg font-semibold tabular-nums leading-6">{cont ? "整天" : timeOf(c.scheduledTime)}</div>
+          <div className="text-[11px] text-muted-foreground">{cont ? "接續" : Number(timeOf(c.scheduledTime).slice(0, 2)) < 12 ? "上午" : "下午"}</div>
         </div>
         <div className={cn("w-1 rounded-full shrink-0", col.swatch)} />
         <div className="min-w-0 flex-1">
@@ -144,6 +148,7 @@ export default function MobileHome() {
             <span className={cn("text-[11px] font-semibold px-2 py-0.5 rounded-full border", col.chip)}>{c.caseType}</span>
             {pp && <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">{isPostponePending(c) ? "延期未排" : "已延期"}</span>}
             {subsOf(c).length > 0 && <span className="text-[11px] text-muted-foreground">連件 +{subsOf(c).length}</span>}
+            {tag && <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300">{tag}</span>}
             {showWho && <span className="text-[11px] text-muted-foreground ml-auto">{c.surveyor}</span>}
           </div>
           <div className={cn("mt-1 font-medium leading-snug break-words", pp && "line-through")}>{c.landParcel}</div>
@@ -175,7 +180,7 @@ export default function MobileHome() {
           <span className="ml-auto text-xs font-normal text-muted-foreground">{items.filter((x) => x.kind === "case").length || ""}{items.some((x) => x.kind === "case") ? " 件" : ""}</span>
         </h3>
         {items.length === 0 && <div className="rounded-2xl border border-dashed p-4 text-center text-sm text-muted-foreground">{w.workday ? "今天沒有排件" : "今天休息"}</div>}
-        {items.map((x) => x.kind === "case" ? <CaseCard key={x.c.id} c={x.c} showWho={showWho} />
+        {items.map((x) => x.kind === "case" ? <CaseCard key={x.c.id} c={x.c} showWho={showWho} day={date} />
           : x.kind === "leave" ? <LeaveCard key={x.l.id} l={x.l} showWho={showWho} />
           : x.kind === "asstWarn" ? (
             <div key={x.key} className="flex items-start gap-2.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 ring-1 ring-amber-200 dark:ring-amber-900 p-3 text-sm text-amber-900 dark:text-amber-200" data-testid="m-asst-warn">
@@ -339,7 +344,7 @@ export default function MobileHome() {
             <div className="overflow-y-auto px-5 pb-6" style={{ paddingBottom: "calc(24px + env(safe-area-inset-bottom))" }}>
               <DrawerHeader className="px-0 text-left">
                 <DrawerTitle className="text-xl leading-snug">{detail.landParcel}</DrawerTitle>
-                <DrawerDescription>{dayLabel(detail.surveyDate, today)} {timeOf(detail.scheduledTime)}・{detail.caseType}・{detail.surveyor}</DrawerDescription>
+                <DrawerDescription>{dayLabel(detail.surveyDate, today)} {timeOf(detail.scheduledTime)}{isMultiDay(detail) ? ` 起・多日 ${fmtCaseDate(detail)}（${dayTag(detail).replace("多日 ", "共 ")}）` : ""}・{detail.caseType}・{detail.surveyor}</DrawerDescription>
               </DrawerHeader>
               <dl className="grid grid-cols-[5rem_1fr] gap-y-2.5 text-sm">
                 <dt className="text-muted-foreground">案號</dt><dd>{caseLabel(detail)}{detail.receiveWord ? `（${detail.receiveWord}）` : ""}</dd>

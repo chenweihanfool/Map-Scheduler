@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AssistantNotice } from "@/components/assistant-notice";
 import { DateInput } from "@/components/date-input";
 import { fmtDate } from "@/lib/date-style";
+import { casesOverlap, useCaseDays } from "@/lib/multiday";
 import { recommendSlot, type SlotRecommendation } from "@/lib/recommend-date";
 import { deleteCase, patchCase, restoreCase, StaleError, useUndoToast } from "@/lib/undo";
 import { useForm } from "react-hook-form";
@@ -9,7 +10,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { CalendarClock, CalendarIcon, CalendarOff, Loader2, MapPin, Plus, Scissors, Sparkles, Trash2, X } from "lucide-react";
+import { CalendarClock, CalendarIcon, CalendarRange, CalendarOff, Loader2, MapPin, Plus, Scissors, Sparkles, Trash2, X } from "lucide-react";
 import { LeaveForm } from "@/components/leave-form";
 import { useWorkdays } from "@/hooks/use-workdays";
 import { useNonWorkdayGuard } from "@/components/nonworkday-alert";
@@ -50,7 +51,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { cn } from "@/lib/utils";
-import { CASE_TYPES, type SurveyCase, type Surveyor, type SystemSettings, type SurveyorLeave, type CaseTypeRecord, type Agent, RECEIVE_WORDS, COURT_NAMES, isCourtCase, isPostponed, isPostponePending, subsOf } from "@shared/schema";
+import { CASE_TYPES, type SurveyCase, type Surveyor, type SystemSettings, type SurveyorLeave, type CaseTypeRecord, type Agent, RECEIVE_WORDS, COURT_NAMES, isCourtCase, isPostponed, isPostponePending, subsOf, isMultiDay, addDaysIso, daysBetween, coversDate, lastDateOf, MAX_CASE_DAYS } from "@shared/schema";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AlertTriangle, Star, Info } from "lucide-react";
@@ -79,6 +80,7 @@ const formSchema = z.object({
   agent: z.string().optional(),
   surveyor: z.string().min(1, "測量員為必填"),
   surveyDate: z.string().min(1, "日期為必填"),
+  endDate: z.string().optional(),   // 多日作業的最後一天
   scheduledTime: z.string().min(1, "排件時間為必填"),
   notes: z.string().optional(),
   longitude: z.number().optional().nullable(),
@@ -132,8 +134,8 @@ const findNextAvailableDate = (
   for (let i = 0; i < 365; i++) {
     if (!isOffDay(checkDate, isWorkday)) {
       const dateStr = format(checkDate, "yyyy-MM-dd");
-      const casesOnDate = existingCases.filter(c => c.surveyDate === dateStr && !isPostponed(c));   // 延期的原案件不佔時段
-      const bookedSlots = casesOnDate.map(c => c.scheduledTime);
+      const casesOnDate = existingCases.filter(c => coversDate(c, dateStr) && !isPostponed(c));   // 延期的原案件不佔時段
+      const bookedSlots = casesOnDate.flatMap(c => (c.surveyDate === dateStr ? [c.scheduledTime] : preferredSlots));   // 多日作業之後的日子整天都佔
       
       for (const slot of preferredSlots) {
         if (!bookedSlots.includes(slot)) {
@@ -148,10 +150,11 @@ const findNextAvailableDate = (
 };
 
 // 非法院案件不保留股別、發文字號
-const withCourtFields = (data: FormValues) => {
+const withCourtFields = (data: FormValues, multiDay = false) => {
   const court = isCourtCase(data.caseType);
   return {
     ...data,
+    endDate: multiDay && data.endDate && data.endDate > data.surveyDate ? data.endDate : null,
     courtDivision: court ? data.courtDivision?.trim() || null : null,
     courtDocNo: court ? data.courtDocNo?.trim() || null : null,
   };
@@ -170,6 +173,9 @@ export function CaseFormDialog({ open, onOpenChange, editCase, defaultDate, defa
   const { guard: guardWorkday, alert: workdayAlert } = useNonWorkdayGuard();
   // 新增案件或登記請假（首頁兩顆按鈕分別開啟）；編輯案件時固定為測量案件
   const [kind, setKind] = useState<"case" | "leave">("case");
+  // 多日作業：平常只選一天，按「多日」才出現最後一天
+  const [multiDay, setMultiDay] = useState(false);
+  const { workDates } = useCaseDays();
   useEffect(() => {
     if (open) setKind(initialKind ?? "case");
   }, [open, initialKind]);
@@ -293,6 +299,7 @@ export function CaseFormDialog({ open, onOpenChange, editCase, defaultDate, defa
       lotNumber: getDefaultLotNumber(),
       surveyor: editCase?.surveyor ?? "",
       surveyDate: getDefaultSurveyDate(),
+      endDate: editCase?.endDate ?? "",
       scheduledTime: editCase?.scheduledTime ?? "",
       notes: editCase?.notes ?? "",
       longitude: editCase?.longitude ?? null,
@@ -347,14 +354,21 @@ export function CaseFormDialog({ open, onOpenChange, editCase, defaultDate, defa
     enabled: open && !!watchedSurveyDate,
   });
 
-  const isSurveyorOnLeave = !!(watchedSurveyor && leavesOnDate.some(l => l.surveyorName === watchedSurveyor));
+  const watchedEndDate = form.watch("endDate");
+  // 多日作業：整段期間（第一天到最後一天）都要檢查
+  const formRange = { surveyDate: watchedSurveyDate, endDate: multiDay ? watchedEndDate || null : null, scheduledTime: watchedScheduledTime || "09:00" };
+  const rangeMulti = !!watchedSurveyDate && isMultiDay(formRange);
+  const isSurveyorOnLeave = !!(watchedSurveyor && (rangeMulti
+    ? allLeaves.some((l) => l.surveyorName === watchedSurveyor && l.startDatetime <= `${lastDateOf(formRange)} 23:59` && l.endDatetime >= `${watchedSurveyDate} 00:00`)
+    : leavesOnDate.some(l => l.surveyorName === watchedSurveyor)));
   
   // Check if the same surveyor already has a case at the same time slot
   // Different surveyors CAN have cases in the same time slot
   const isTimeSlotFull = !!(watchedSurveyDate && watchedScheduledTime && watchedSurveyor &&
     allCases.filter(c => 
-      c.surveyDate === watchedSurveyDate && 
-      c.scheduledTime === watchedScheduledTime &&
+      (rangeMulti || isMultiDay(c)
+        ? casesOverlap(formRange, c)   // 有多日作業時：同一個半天就算重疊
+        : c.surveyDate === watchedSurveyDate && c.scheduledTime === watchedScheduledTime) &&
       c.surveyor === watchedSurveyor &&
       !isPostponed(c) &&
       (!isEditing || c.id !== editCase?.id)
@@ -420,6 +434,7 @@ export function CaseFormDialog({ open, onOpenChange, editCase, defaultDate, defa
         scheduledTime = defaultTime ?? "09:00";   // 時間欄是 HH:MM 格式，舊版帶「上午 09:00」會顯示成空白
       }
       
+      setMultiDay(!!editCase && isMultiDay(editCase));
       setSubRows(subsOf(editCase ?? {}).map((x) => {
         const p = parseLandParcel(x.landParcel);
         return { caseNumber: x.caseNumber, caseType: x.caseType, section: p.section, lotNumber: p.lotNumber };
@@ -437,6 +452,7 @@ export function CaseFormDialog({ open, onOpenChange, editCase, defaultDate, defa
         agent: editCase?.agent ?? "",
         surveyor: initialSurveyor,
         surveyDate,
+        endDate: editCase && isMultiDay(editCase) ? editCase.endDate ?? "" : "",
         scheduledTime,
         notes: editCase?.notes ?? "",
         longitude: editCase?.longitude ?? null,
@@ -470,7 +486,7 @@ export function CaseFormDialog({ open, onOpenChange, editCase, defaultDate, defa
 
   const createMutation = useMutation({
     mutationFn: async (data: FormValues) => {
-      const { section, lotNumber, ...rest } = withCourtFields(data);
+      const { section, lotNumber, ...rest } = withCourtFields(data, multiDay);
       const landParcel = `${section}${lotNumber}`;
       const response = await apiRequest("POST", "/api/cases", { ...rest, landParcel, subs: subsPayload() });
       const result = await response.json();
@@ -524,7 +540,7 @@ export function CaseFormDialog({ open, onOpenChange, editCase, defaultDate, defa
 
   const updateMutation = useMutation({
     mutationFn: async (data: FormValues) => {
-      const { section, lotNumber, ...rest } = withCourtFields(data);
+      const { section, lotNumber, ...rest } = withCourtFields(data, multiDay);
       const landParcel = `${section}${lotNumber}`;
       // 帶上開啟時的最後修改時間；若別人在這段期間改過，會丟出 StaleError 讓使用者選擇
       return patchCase(editCase!.id, { ...rest, landParcel, subs: subsPayload() }, overwrite.current ? null : editCase?.updatedAt);
@@ -573,7 +589,7 @@ export function CaseFormDialog({ open, onOpenChange, editCase, defaultDate, defa
   const splitMutation = useMutation({
     mutationFn: async (i: number) => {
       const row = subRows[i];
-      const { section, lotNumber, ...rest } = withCourtFields(form.getValues());
+      const { section, lotNumber, ...rest } = withCourtFields(form.getValues(), multiDay);
       await apiRequest("POST", "/api/cases", {
         ...rest,
         caseNumber: row.caseNumber.trim(),
@@ -596,9 +612,13 @@ export function CaseFormDialog({ open, onOpenChange, editCase, defaultDate, defa
   });
 
   const onSubmit = (data: FormValues) => {
+    if (multiDay && !(data.endDate && data.endDate > data.surveyDate)) {
+      form.setError("endDate", { message: "多日作業的最後一天要晚於第一天（只做一天請關掉「多日」）" });
+      return;
+    }
     const save = () => (isEditing ? updateMutation.mutate(data) : createMutation.mutate(data));
     // 修改時日期沒變就不再提醒（例 已排在假日的案件只改備註）
-    if (isEditing && editCase?.surveyDate === data.surveyDate) save();
+    if (isEditing && editCase?.surveyDate === data.surveyDate && (editCase?.endDate ?? "") === (multiDay ? data.endDate ?? "" : "")) save();
     else guardWorkday(data.surveyDate, save);
   };
 
@@ -1034,11 +1054,63 @@ export function CaseFormDialog({ open, onOpenChange, editCase, defaultDate, defa
                 name="surveyDate"
                 render={({ field }) => (
                   <FormItem className="flex flex-col">
-                    <FormLabel>日期 <span className="text-destructive">*</span></FormLabel>
+                    <div className="flex items-center justify-between gap-2">
+                      <FormLabel>{multiDay ? "第一天" : "日期"} <span className="text-destructive">*</span></FormLabel>
+                      <Button
+                        type="button"
+                        variant={multiDay ? "default" : "outline"}
+                        size="sm"
+                        className="h-6 px-2 text-xs"
+                        aria-pressed={multiDay}
+                        title="大案件需要好幾天作業時，改選第一天到最後一天"
+                        onClick={() => {
+                          const on = !multiDay;
+                          setMultiDay(on);
+                          form.clearErrors("endDate");
+                          // 打開時預設到下一個工作日
+                          if (on && field.value && !(form.getValues("endDate")! > field.value)) {
+                            let d = addDaysIso(field.value, 1);
+                            for (let i = 0; i < 14 && !dayInfo(d).workday; i++) d = addDaysIso(d, 1);
+                            form.setValue("endDate", d);
+                          }
+                        }}
+                        data-testid="button-multi-day"
+                      >
+                        <CalendarRange className="h-3 w-3 mr-1" />多日
+                      </Button>
+                    </div>
                     <FormControl>
-                      <DateInput value={field.value} onChange={(v) => { scheduleTouched.current = true; field.onChange(v); }} data-testid="input-survey-date" />
+                      <DateInput value={field.value} onChange={(v) => {
+                        scheduleTouched.current = true;
+                        // 多日：改第一天時最後一天跟著平移，天數不變
+                        const end = form.getValues("endDate");
+                        if (multiDay && field.value && v && end) form.setValue("endDate", addDaysIso(end, daysBetween(field.value, v)));
+                        field.onChange(v);
+                      }} data-testid="input-survey-date" />
                     </FormControl>
                     {field.value && <p className="text-xs text-muted-foreground">{fmtDate(field.value, { long: true, weekday: true })}</p>}
+                    {multiDay && (
+                      <FormField
+                        control={form.control}
+                        name="endDate"
+                        render={({ field: endField }) => (
+                          <div className="space-y-1 pt-1" data-testid="multi-day-end">
+                            <div className="text-sm font-medium">最後一天</div>
+                            <DateInput value={endField.value ?? ""} onChange={(v) => { form.clearErrors("endDate"); endField.onChange(v); }} data-testid="input-end-date" />
+                            {endField.value && endField.value > field.value && (() => {
+                              const n = workDates({ surveyDate: field.value, endDate: endField.value, scheduledTime: "" }).length;
+                              return (
+                                <p className="text-xs text-muted-foreground">
+                                  {fmtDate(endField.value, { long: true, weekday: true })}・共 <b className="text-foreground">{n}</b> 個工作天
+                                  {daysBetween(field.value, endField.value) >= MAX_CASE_DAYS && `（最多 ${MAX_CASE_DAYS} 天）`}
+                                </p>
+                              );
+                            })()}
+                            <FormMessage />
+                          </div>
+                        )}
+                      />
+                    )}
                     {slotRec && (
                       <div className="text-xs leading-6" data-testid="slot-recommendation">
                         <Sparkles className="inline h-3 w-3 mr-1 -mt-0.5 text-primary" />
@@ -1111,10 +1183,10 @@ export function CaseFormDialog({ open, onOpenChange, editCase, defaultDate, defa
                 <AlertTriangle className="h-4 w-4" />
                 <AlertDescription className="space-y-1">
                   {isSurveyorOnLeave && (
-                    <p>所選測量員 ({watchedSurveyor}) 在該日期請假，請重新選擇</p>
+                    <p>所選測量員 ({watchedSurveyor}) 在{rangeMulti ? "這段期間有" : "該日期"}請假，請重新選擇</p>
                   )}
                   {isTimeSlotFull && (
-                    <p>該測量員在此時段 ({watchedScheduledTime}) 已有案件，請選擇其他時段或測量員</p>
+                    <p>{rangeMulti ? "該測量員在這段期間已有其他案件" : `該測量員在此時段 (${watchedScheduledTime}) 已有案件`}，請選擇其他時段或測量員</p>
                   )}
                 </AlertDescription>
               </Alert>

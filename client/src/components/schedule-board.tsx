@@ -9,13 +9,14 @@ import { cn } from "@/lib/utils";
 import { CaseChip } from "@/components/calendar-view";
 import { leaveBarClass } from "@/components/leave-form";
 import { useWorkdays } from "@/hooks/use-workdays";
-import { useReschedule, DRAG_TYPE } from "@/lib/reschedule";
+import { useReschedule, DRAG_TYPE, dropStartDate } from "@/lib/reschedule";
+import { useCaseDays } from "@/lib/multiday";
 import { useSurveyorVisibility } from "@/lib/surveyor-visibility";
 import { SurveyorVisibilityMenu } from "@/components/surveyor-visibility-menu";
 import { surveyorColorStyle } from "@/lib/surveyor-colors";
 import { fmtDate } from "@/lib/date-style";
 import { hourOf } from "@/lib/recommend-date";
-import { isPostponed, type SurveyCase, type Surveyor, type SurveyorLeave } from "@shared/schema";
+import { isPostponed, occupiesHalf, type SurveyCase, type Surveyor, type SurveyorLeave } from "@shared/schema";
 
 interface ScheduleBoardProps {
   cases: SurveyCase[];               // 已依測量員／類型篩選
@@ -47,6 +48,7 @@ export function ScheduleBoard({ cases, surveyorFilter, dimPastCases, onCaseClick
   });
   const [span, setSpan] = useState<1 | 2>(readSpan);
   const { info: dayInfo } = useWorkdays();
+  const { workDates, onDay } = useCaseDays();
   const { assistants, leaves: asstLeaves } = useAssistants();
   // 拖曳改期：拖到別的日期、上下午或別位測量員；同一半天內移動時保留原時間
   const { move, alert: rescheduleAlert } = useReschedule();
@@ -72,10 +74,10 @@ export function ScheduleBoard({ cases, surveyorFilter, dimPastCases, onCaseClick
     for (let i = 0; i < span * 7; i++) {
       const d = addDays(weekStart, i), key = format(d, "yyyy-MM-dd"), dow = d.getDay();
       if (dow !== 0 && dow !== 6) { out.push(d); continue; }
-      if (dayInfo(key).workday || cases.some((c) => c.surveyDate === key && !isPostponed(c))) out.push(d);
+      if (dayInfo(key).workday || cases.some((c) => onDay(c, key) && !isPostponed(c))) out.push(d);
     }
     return out;
-  }, [weekStart, span, dayInfo, cases]);
+  }, [weekStart, span, dayInfo, cases, onDay]);
   const keys = days.map((d) => format(d, "yyyy-MM-dd"));
 
   // 使用者設定隱藏的測量員不列；淡化的整列變淡（篩選那位時照常顯示）
@@ -92,14 +94,20 @@ export function ScheduleBoard({ cases, surveyorFilter, dimPastCases, onCaseClick
   const slots = useMemo(() => {
     const m = new Map<string, SurveyCase[]>();
     const inRange = new Set(keys);
+    // 多日作業：第一天從排件時間那半天起，之後每個工作天的上午、下午都放
     cases.forEach((c) => {
-      if (!inRange.has(c.surveyDate)) return;
-      const k = `${c.surveyor}|${c.surveyDate}|${halfOf(c)}`;
-      m.set(k, [...(m.get(k) || []), c]);
+      workDates(c).forEach((d) => {
+        if (!inRange.has(d)) return;
+        HALVES.forEach((h) => {
+          if (!occupiesHalf(c, d, h.key)) return;
+          const k = `${c.surveyor}|${d}|${h.key}`;
+          m.set(k, [...(m.get(k) || []), c]);
+        });
+      });
     });
     m.forEach((list) => list.sort((a, b) => (a.scheduledTime || "").localeCompare(b.scheduledTime || "")));
     return m;
-  }, [cases, keys.join()]);
+  }, [cases, keys.join(), workDates]);
 
   const leaveAt = (surveyor: string, date: string, h: (typeof HALVES)[number]) =>
     leaves.filter((l) => l.surveyorName === surveyor && l.startDatetime < `${date} ${h.to}` && l.endDatetime > `${date} ${h.from}`);
@@ -107,8 +115,9 @@ export function ScheduleBoard({ cases, surveyorFilter, dimPastCases, onCaseClick
   const today = useToday();
   const countOf = (date: string, half: Half) =>
     rows.reduce((n, { s }) => n + (slots.get(`${s.name}|${date}|${half}`) || []).filter((c) => !isPostponed(c)).length, 0);
+  // 這段期間的件數：多日作業佔好幾格，只算一件
   const rangeCount = (name: string) =>
-    keys.reduce((n, k) => n + HALVES.reduce((m, h) => m + (slots.get(`${name}|${k}|${h.key}`) || []).filter((c) => !isPostponed(c)).length, 0), 0);
+    new Set(keys.flatMap((k) => HALVES.flatMap((h) => (slots.get(`${name}|${k}|${h.key}`) || []).filter((c) => !isPostponed(c)).map((c) => c.id)))).size;
 
   const gridCols = `7.5rem repeat(${days.length}, minmax(0, 1fr))`;
 
@@ -213,7 +222,7 @@ export function ScheduleBoard({ cases, surveyorFilter, dimPastCases, onCaseClick
                       onDrop={(e) => {
                         e.preventDefault(); setDropKey(null);
                         const c = cases.find((x) => x.id === e.dataTransfer.getData(DRAG_TYPE));
-                        if (c) move(c, { date: k, surveyor: s.name, time: halfOf(c) === h.key ? c.scheduledTime : h.time });
+                        if (c) move(c, { date: dropStartDate(c, e, k), surveyor: s.name, time: halfOf(c) === h.key ? c.scheduledTime : h.time });
                       }}
                     >
                       {!list.length && !lv.length && <span className="absolute right-1 top-0.5 text-[10px] text-muted-foreground/50 pointer-events-none">{h.label}</span>}
@@ -236,7 +245,7 @@ export function ScheduleBoard({ cases, surveyorFilter, dimPastCases, onCaseClick
                         </div>
                       ))}
                       {list.map((c) => (
-                        <CaseChip key={c.id} surveyCase={c} colorClass={color.chip} dimmed={!!dimPastCases && past} onClick={() => onCaseClick(c)} wrap draggable />
+                        <CaseChip key={c.id} surveyCase={c} colorClass={color.chip} dimmed={!!dimPastCases && past} onClick={() => onCaseClick(c)} wrap draggable day={k} />
                       ))}
                       {free && !past && (
                         <button
