@@ -1,5 +1,5 @@
 import { format } from "date-fns";
-import { fmtDate } from "@/lib/date-style";
+import { fmtCaseDate, fmtDate } from "@/lib/date-style";
 import { zhTW } from "date-fns/locale";
 import { MapPin, Calendar, Clock, User, FileText, CheckCircle, XCircle, Loader2, Edit, CalendarClock, ArrowRight, ArrowLeft, RefreshCw } from "lucide-react";
 import {
@@ -66,8 +66,11 @@ export function CaseDetailDialog({ open, onOpenChange, caseData, onEdit, onPostp
     }
   };
 
+  // 多日作業：顯示第一天到最後一天
   const formattedDate = caseData.surveyDate
-    ? fmtDate(caseData.surveyDate, { long: true, weekday: true })
+    ? caseData.endDate && caseData.endDate > caseData.surveyDate
+      ? `${fmtCaseDate(caseData, { weekday: true })}（多日作業）`
+      : fmtDate(caseData.surveyDate, { long: true, weekday: true })
     : "";
 
   return (

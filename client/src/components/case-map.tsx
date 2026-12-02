@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { fmtDate } from "@/lib/date-style";
+import { fmtCaseDate } from "@/lib/date-style";
 import { MapContainer, TileLayer, Marker, Popup, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -137,7 +137,7 @@ export function CaseMap({ cases, onCaseClick, selectedCaseId, className, dimPast
           const lat = caseItem.latitude!;
           const lng = caseItem.longitude!;
           const isSelected = caseItem.id === selectedCaseId;
-          const isPast = dimPastCases && caseItem.surveyDate < todayStr;
+          const isPast = dimPastCases && (caseItem.endDate && caseItem.endDate > caseItem.surveyDate ? caseItem.endDate : caseItem.surveyDate) < todayStr;
           
           return (
             <Marker
@@ -157,7 +157,7 @@ export function CaseMap({ cases, onCaseClick, selectedCaseId, className, dimPast
                     <span className="text-xs text-muted-foreground">{caseItem.surveyor}</span>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    {fmtDate(caseItem.surveyDate)} {caseItem.scheduledTime}
+                    {fmtCaseDate(caseItem)} {caseItem.scheduledTime}
                   </p>
                   {onCaseClick && (
                     <Button

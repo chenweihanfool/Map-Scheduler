@@ -29,7 +29,7 @@ import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { cn } from "@/lib/utils";
 import { caseLabel } from "@/lib/receive";
-import { LEAVE_TYPES, type LeaveType, type SurveyCase, type Surveyor, type SurveyorLeave, type Assistant, type AssistantLeave } from "@shared/schema";
+import { LEAVE_TYPES, isMultiDay, lastDateOf, addDaysIso, daysBetween, type LeaveType, type SurveyCase, type Surveyor, type SurveyorLeave, type Assistant, type AssistantLeave } from "@shared/schema";
 import { useWorkdays } from "@/hooks/use-workdays";
 import { recommendSlot } from "@/lib/recommend-date";
 import { useReschedule } from "@/lib/reschedule";
@@ -137,7 +137,7 @@ export function LeaveForm({ open, editingLeave, defaultDate, onDone, onCancel }:
       const rec = recommendSlot({ surveyor: c.surveyor, cases: booked.filter((x) => x.id !== c.id), leaves, isWorkday: (d) => dayInfo(d).workday, after: pending.endDatetime.slice(0, 10) });
       if (!rec) return;
       out.set(c.id, { date: rec.date, time: rec.time });
-      booked.push({ ...c, id: `${c.id}-planned`, surveyDate: rec.date, scheduledTime: rec.time });
+      booked.push({ ...c, id: `${c.id}-planned`, surveyDate: rec.date, endDate: isMultiDay(c) ? addDaysIso(lastDateOf(c), daysBetween(c.surveyDate, rec.date)) : null, scheduledTime: rec.time });
     });
     return out;
   })();

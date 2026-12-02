@@ -11,6 +11,7 @@ import {
   type Agent, type InsertAgent, agents,
   DEFAULT_CASE_TYPES,
   POSTPONED,
+  isMultiDay, lastDateOf, addDaysIso, daysBetween,
   POSTPONE_SYNC_FIELDS,
   isPostponed,
   workdayOverrides,
@@ -171,6 +172,7 @@ export class DatabaseStorage implements IStorage {
       const [copy] = await tx.insert(surveyCases).values({
         ...rest,
         surveyDate: date,
+        endDate: isMultiDay(orig) ? addDaysIso(lastDateOf(orig), daysBetween(orig.surveyDate, date)) : null,   // 多日作業：天數不變
         scheduledTime: time || orig.scheduledTime,
         status: null,
         postponeReason: null,

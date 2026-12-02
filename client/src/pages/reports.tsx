@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { DateInput } from "@/components/date-input";
-import { fmtDate, getDateStyle } from "@/lib/date-style";
+import { fmtCaseDate, fmtDate, getDateStyle } from "@/lib/date-style";
 import { ReportPages, downloadReportPdf, type DetailRow } from "@/components/report-pages";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
@@ -196,7 +196,7 @@ export default function ReportsPage() {
       const p = splitParcel(c.landParcel);
       out.push({
         kind: "case", key: c.id, no: ++no, c,
-        date: fmtDate(c.surveyDate), time: (c.scheduledTime.match(/\d{1,2}:\d{2}/)?.[0] ?? c.scheduledTime),
+        date: fmtCaseDate(c), time: (c.scheduledTime.match(/\d{1,2}:\d{2}/)?.[0] ?? c.scheduledTime),
         type: c.caseType, recvDate: c.receiveDate ? fmtDate(c.receiveDate) : "", recvWord: c.receiveWord ?? "",
         caseNo: c.caseNumber?.trim() || "（未收件）", section: p.section, lot: p.lot,
         applicant: applicantText(c), surveyor: surveyorOf(c), postponed: isPostponed(c),

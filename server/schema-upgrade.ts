@@ -190,6 +190,7 @@ export async function upgradeAssistants(): Promise<void> {
 export async function upgradePostponeFields(): Promise<void> {
   try {
     await pool.query("ALTER TABLE mapscheduler.survey_cases ADD COLUMN IF NOT EXISTS subs jsonb");   // v2.17.0 連件
+    await pool.query("ALTER TABLE mapscheduler.survey_cases ADD COLUMN IF NOT EXISTS end_date text");   // v2.38.0 多日作業的最後一天
     for (const col of ["status", "postpone_reason", "postponed_to_id", "postponed_to_date", "postponed_to_time", "postponed_from_id", "postponed_from_date", "postponed_from_time"]) {
       await pool.query(`ALTER TABLE mapscheduler.survey_cases ADD COLUMN IF NOT EXISTS ${col} text`);
     }
