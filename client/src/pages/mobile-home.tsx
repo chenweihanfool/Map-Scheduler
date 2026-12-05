@@ -1,11 +1,11 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { assistantLeavesOn, assistantStatus, assistantWarning, useAssistants } from "@/lib/assistants";
 import { useToday, useOnDayChange } from "@/lib/use-today";
 import { useQuery } from "@tanstack/react-query";
 import { addDays, addMonths, endOfMonth, format, startOfMonth, startOfWeek, isSameMonth } from "date-fns";
 import {
-  CalendarDays, ChevronLeft, ChevronRight, ClipboardList, Monitor, MoreHorizontal, Navigation, Pencil,
-  Phone, Plus, RefreshCw, Users, CalendarOff, UserRound, UserRoundX, Check, MapPin, CalendarClock,
+  CalendarDays, ChevronLeft, ChevronRight, Monitor, MoreHorizontal, Navigation, Pencil,
+  Phone, RefreshCw, Users, CalendarOff, UserRound, UserRoundX, Check, MapPin, CalendarClock,
 } from "lucide-react";
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
 import { CaseFormDialog } from "@/components/case-form-dialog";
@@ -45,8 +45,9 @@ export default function MobileHome() {
   const [tab, setTab] = useState<Tab>("mine");
   const [detail, setDetail] = useState<SurveyCase | null>(null);
   const [leaveDetail, setLeaveDetail] = useState<SurveyorLeave | null>(null);
+  const [detailMore, setDetailMore] = useState(false);   // 案件詳細的「更多操作」：每次打開都先收起來
+  useEffect(() => { setDetailMore(false); }, [detail?.id]);
   const [form, setForm] = useState<{ open: boolean; edit?: SurveyCase | null; kind?: "case" | "leave" }>({ open: false });
-  const [fab, setFab] = useState(false);   // 右上角「＋」的選單
   const [postponeCase, setPostponeCase] = useState<SurveyCase | null>(null);
   const [changeDateCase, setChangeDateCase] = useState<SurveyCase | null>(null);
   const cancelPostpone = useCancelPostpone();
@@ -216,7 +217,7 @@ export default function MobileHome() {
       <header className="sticky top-0 z-20 bg-background/85 backdrop-blur border-b border-border/50" style={{ paddingTop: "env(safe-area-inset-top)" }}>
         <div className="h-[60px] px-4 flex items-center gap-3">
           <div className="min-w-0 flex-1">
-            <div className="text-xs text-muted-foreground">
+            <div className="text-xs text-muted-foreground truncate">
               {fmtDate(new Date(), { weekday: true })}
               {dataUpdatedAt > 0 && <span className="ml-2 opacity-70" data-testid="m-updated">更新於 {format(dataUpdatedAt, "HH:mm")}</span>}
             </div>
@@ -227,21 +228,15 @@ export default function MobileHome() {
           <button type="button" onClick={refresh} className="h-10 w-10 rounded-full grid place-items-center hover:bg-muted" aria-label="重新整理" data-testid="m-refresh">
             <RefreshCw className={cn("h-5 w-5", isFetching && "animate-spin")} />
           </button>
-          {/* 新增是次要功能：收在右上角，不擋住清單 */}
-          <div className="relative">
-            <button type="button" onClick={() => setFab(!fab)} className="h-10 w-10 rounded-full grid place-items-center bg-primary text-primary-foreground" aria-label="新增" data-testid="m-fab">
-              <Plus className={cn("h-5 w-5 transition-transform", fab && "rotate-45")} />
-            </button>
-            {fab && (
-              <>
-                <div className="fixed inset-0 z-30" onClick={() => setFab(false)} />
-                <div className="absolute right-0 top-12 z-40 w-40 rounded-2xl bg-popover text-popover-foreground shadow-xl ring-1 ring-black/10 dark:ring-white/10 overflow-hidden" data-testid="m-add-menu">
-                  <button type="button" onClick={() => { setFab(false); setForm({ open: true, kind: "case" }); }} className="w-full flex items-center gap-2.5 px-4 py-3 text-sm active:bg-muted"><ClipboardList className="h-4 w-4 text-primary" />新增案件</button>
-                  <button type="button" onClick={() => { setFab(false); setForm({ open: true, kind: "leave" }); }} className="w-full flex items-center gap-2.5 px-4 py-3 text-sm border-t border-border/60 active:bg-muted"><CalendarOff className="h-4 w-4 text-red-600" />請假／出差</button>
-                </div>
-              </>
-            )}
-          </div>
+          {/* 手機版也給助理登記請假用：只留請假／出差／上課，不提供新增案件，避免誤排件 */}
+          <button
+            type="button"
+            onClick={() => setForm({ open: true, kind: "leave" })}
+            className="shrink-0 h-10 pl-3 pr-3.5 rounded-full flex items-center gap-1.5 bg-red-600 text-white text-sm font-bold shadow-md shadow-red-600/30 ring-2 ring-red-600/20 active:scale-95 transition"
+            data-testid="m-leave"
+          >
+            <CalendarOff className="h-4 w-4" />請假／出差／上課
+          </button>
         </div>
       </header>
 
@@ -315,8 +310,7 @@ export default function MobileHome() {
               ))}
             </div>
             <div className="rounded-3xl bg-card shadow-sm ring-1 ring-black/5 dark:ring-white/10 overflow-hidden">
-              <MoreRow icon={<Plus className="h-5 w-5 text-primary" />} label="新增案件" onClick={() => setForm({ open: true, kind: "case" })} />
-              <MoreRow icon={<CalendarOff className="h-5 w-5 text-red-600" />} label="請假／出差" onClick={() => setForm({ open: true, kind: "leave" })} />
+              <MoreRow icon={<CalendarOff className="h-5 w-5 text-red-600" />} label="請假／出差／上課" onClick={() => setForm({ open: true, kind: "leave" })} />
               <MoreRow icon={<Monitor className="h-5 w-5 text-muted-foreground" />} label="切換到電腦版畫面" onClick={() => { try { localStorage.setItem("ms-view", "desktop"); } catch { /* */ } location.reload(); }} />
             </div>
           </div>
@@ -329,7 +323,7 @@ export default function MobileHome() {
           {([
             ["mine", "我的", CalendarDays], ["month", "月曆", CalendarDays], ["all", "大家", Users], ["more", "更多", MoreHorizontal],
           ] as const).map(([k, label, Icon], i) => (
-            <button key={k} type="button" onClick={() => { setTab(k); setFab(false); }} className={cn("flex flex-col items-center justify-center gap-0.5 text-[11px]", tab === k ? "text-primary font-semibold" : "text-muted-foreground")} data-testid={`m-tab-${k}`}>
+            <button key={k} type="button" onClick={() => setTab(k)} className={cn("flex flex-col items-center justify-center gap-0.5 text-[11px]", tab === k ? "text-primary font-semibold" : "text-muted-foreground")} data-testid={`m-tab-${k}`}>
               {i === 0 ? <UserRound className="h-6 w-6" /> : <Icon className="h-6 w-6" />}
               {label}
             </button>
@@ -366,6 +360,16 @@ export default function MobileHome() {
                 {(() => { const a = agentOf(detail), tel = a?.mobile || a?.tel; return tel ? (
                   <a href={`tel:${tel.replace(/[^\d+#]/g, "")}`} className="rounded-2xl bg-emerald-600 text-white py-3 flex flex-col items-center gap-1 text-sm font-medium"><Phone className="h-5 w-5" />打給代理人</a>
                 ) : <div className="rounded-2xl bg-muted text-muted-foreground py-3 flex flex-col items-center gap-1 text-sm"><Phone className="h-5 w-5" />無電話</div>; })()}
+              </div>
+              {/* 手機版預設只看案件、導航；延期、編輯（刪除在編輯畫面裡）收在「更多操作」，避免誤按 */}
+              {!detailMore ? (
+                <button type="button" onClick={() => setDetailMore(true)} className="mt-4 w-full py-2 text-xs text-muted-foreground flex items-center justify-center gap-1" data-testid="m-more-actions">
+                  <MoreHorizontal className="h-4 w-4" />更多操作（延期、編輯）
+                </button>
+              ) : (
+              <div className="mt-4 rounded-2xl border border-dashed p-2.5 space-y-2" data-testid="m-more-panel">
+                <p className="text-[11px] text-muted-foreground px-1">修改會直接改到大家看到的排程，請確認後再操作。</p>
+                <div className="grid grid-cols-2 gap-2">
                 {/* 延期：一般案件與「延期未排日期」可延期；延期後的新案件改成「更改延期日期」 */}
                 {!isPostponed(detail) && detail.postponedFromId ? (
                   <button type="button" onClick={() => { const c = latest(detail); setDetail(null); setChangeDateCase(c); }} className="rounded-2xl bg-amber-500 text-white py-3 flex flex-col items-center gap-1 text-sm font-medium" data-testid="m-change-pp">
@@ -381,7 +385,9 @@ export default function MobileHome() {
                 <button type="button" onClick={() => openEdit(detail)} className="rounded-2xl bg-muted py-3 flex flex-col items-center gap-1 text-sm font-medium" data-testid="m-edit">
                   <Pencil className="h-5 w-5" />編輯
                 </button>
+                </div>
               </div>
+              )}
             </div>
           )}
         </DrawerContent>
