@@ -26,10 +26,18 @@ import { isPostponePending, type SurveyCase, type Surveyor, type SystemSettings 
 import { useToast } from "@/hooks/use-toast";
 import { surveyorColorStyle } from "@/lib/surveyor-colors";
 
-const APP_VERSION = "v2.38.0";
-const RELEASE_DATE = "2026-12-02";
+const APP_VERSION = "v2.39.0";
+const RELEASE_DATE = "2026-12-05";
 
 const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: "v2.39.0",
+    date: "2026-12-05",
+    items: [
+      "手機版右上角改成醒目的紅色「請假／出差／上課」按鈕，助理用手機登記請假更好找；手機版不再提供新增案件，避免誤排件（排件請用電腦版）",
+      "手機版點開案件預設只看資料、導航、打給代理人；延期、編輯（刪除在編輯畫面裡）收在下方「更多操作」，避免誤改到案件",
+    ],
+  },
   {
     version: "v2.38.0",
     date: "2026-12-02",
