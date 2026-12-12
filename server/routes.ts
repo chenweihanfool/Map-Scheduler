@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
+import { mergeAfterSave } from "./leave-merge";
 import {
   insertSurveyCaseSchema,
   updateSurveyCaseSchema,
@@ -13,7 +14,7 @@ import {
   insertSurveyorLeaveSchema,
   insertCaseTypeSchema,
   CASE_TYPES,
-  LEAVE_TYPES,
+  leaveTypeField,
   type CoordinateStatus,
   type SurveyCase,
   insertAssistantSchema, updateAssistantSchema, insertAssistantLeaveSchema,
@@ -626,8 +627,9 @@ export async function registerRoutes(
         }
       }
 
-      const leave = await storage.createLeave(validationResult.data);
-      res.status(201).json(leave);
+      const created = await storage.createLeave(validationResult.data);
+      const keptId = await mergeAfterSave(created.id);
+      res.status(201).json(keptId === created.id ? (await storage.getLeave(created.id)) ?? created : { ...((await storage.getLeave(keptId)) ?? created), merged: true });
     } catch (error) {
       console.error("Error creating leave:", error);
       res.status(500).json({ error: "Failed to create leave" });
@@ -664,7 +666,8 @@ export async function registerRoutes(
       }
 
       const leave = await storage.updateLeave(req.params.id, validationResult.data);
-      res.json(leave);
+      const keptId = await mergeAfterSave(req.params.id);
+      res.json(keptId === req.params.id ? (await storage.getLeave(keptId)) ?? leave : { ...((await storage.getLeave(keptId)) ?? leave), merged: true });
     } catch (error) {
       console.error("Error updating leave:", error);
       res.status(500).json({ error: "Failed to update leave" });
@@ -719,7 +722,11 @@ export async function registerRoutes(
     const v = insertAssistantLeaveSchema.safeParse(req.body);
     if (!v.success) return res.status(400).json({ error: "Validation failed", details: v.error.flatten() });
     if (v.data.startDatetime >= v.data.endDatetime) return res.status(400).json({ error: "開始時間必須早於結束時間" });
-    try { res.status(201).json(await storage.createAssistantLeave(v.data)); }
+    try {
+      const created = await storage.createAssistantLeave(v.data);
+      const keptId = await mergeAfterSave(created.id);
+      res.status(201).json(keptId === created.id ? (await storage.getAssistantLeave(created.id)) ?? created : { ...((await storage.getAssistantLeave(keptId)) ?? created), merged: true });
+    }
     catch (error) { console.error("Error creating assistant leave:", error); res.status(500).json({ error: "登記失敗" }); }
   });
   app.patch("/api/assistant-leaves/:id", async (req, res) => {
@@ -729,7 +736,9 @@ export async function registerRoutes(
       const cur = await storage.getAssistantLeave(req.params.id);
       if (!cur) return res.status(404).json({ error: "Leave not found" });
       if ((v.data.startDatetime ?? cur.startDatetime) >= (v.data.endDatetime ?? cur.endDatetime)) return res.status(400).json({ error: "開始時間必須早於結束時間" });
-      res.json(await storage.updateAssistantLeave(req.params.id, v.data));
+      const updated = await storage.updateAssistantLeave(req.params.id, v.data);
+      const keptId = await mergeAfterSave(req.params.id);
+      res.json(keptId === req.params.id ? (await storage.getAssistantLeave(keptId)) ?? updated : { ...((await storage.getAssistantLeave(keptId)) ?? updated), merged: true });
     } catch (error) { console.error("Error updating assistant leave:", error); res.status(500).json({ error: "更新失敗" }); }
   });
   app.delete("/api/assistant-leaves/:id", async (req, res) => {
@@ -744,7 +753,9 @@ export async function registerRoutes(
     try {
       const row = req.body?.leave;
       if (!row?.id || !row.assistantId || !row.startDatetime) return res.status(400).json({ error: "資料不完整" });
-      res.json(await storage.restoreAssistantLeave(row));
+      const restored = await storage.restoreAssistantLeave(row);
+      await mergeAfterSave(restored.id);
+      res.json(restored);
     } catch (error: any) { res.status(error?.status || 500).json({ error: error?.message || "Failed to restore leave" }); }
   });
 
@@ -752,7 +763,9 @@ export async function registerRoutes(
     try {
       const row = req.body?.leave;
       if (!row?.id || !row.surveyorName || !row.startDatetime) return res.status(400).json({ error: "資料不完整" });
-      res.json(await storage.restoreLeave(row));
+      const restored = await storage.restoreLeave(row);
+      await mergeAfterSave(restored.id);
+      res.json(restored);
     } catch (error: any) {
       console.error("Error restoring leave:", error);
       res.status(error?.status || 500).json({ error: error?.message || "Failed to restore leave" });
@@ -783,7 +796,7 @@ export async function registerRoutes(
   const publicLeavePutSchema = z.object({
     startDatetime: z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/),
     endDatetime: z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/),
-    leaveType: z.enum(LEAVE_TYPES).optional(),
+    leaveType: leaveTypeField,
     reason: z.string().nullable().optional(),
   });
 

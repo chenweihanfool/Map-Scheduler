@@ -22,7 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { isMultiDay, isPostponed, isPostponePending, subsOf, type SurveyCase, type Surveyor, type SurveyorLeave } from "@shared/schema";
+import { LEAVE_TYPES, isMultiDay, isPostponed, isPostponePending, subsOf, type SurveyCase, type Surveyor, type SurveyorLeave } from "@shared/schema";
 import { useCaseDays } from "@/lib/multiday";
 import { LeaveForm, leaveStyle, leaveBarClass } from "@/components/leave-form";
 import { applicantText } from "@/lib/receive";
@@ -45,7 +45,7 @@ const leavePeriod = (l: SurveyorLeave) => {
 // 一筆請假在某一週的橫條：從第 start 欄到第 end 欄（含），lane 為第幾條
 interface LeaveSegment {
   leave: SurveyorLeave;
-  group: SurveyorLeave[];   // 同類型、同時段的請假合成一條（例 三人同一天上課）
+  group: SurveyorLeave[];   // 同類型、同時段的請假合成一條（例 三人同一天出差／上課）
   start: number;
   end: number;
   lane: number;
@@ -566,7 +566,7 @@ export function CalendarView({
           </div>
         ))}
         <span className="text-sm text-muted-foreground ml-2">請假：</span>
-        {(["休假", "出差", "上課"] as const).map((t) => (
+        {LEAVE_TYPES.map((t) => (
           <div key={t} className="flex items-center gap-1">
             <div className={cn("w-5 h-3 rounded-sm", leaveBarClass(t))} />
             <span className="text-xs">{t}</span>
@@ -868,7 +868,7 @@ function DayBadge({ info, weekday, dim, testId }: { info: WorkdayInfo; weekday: 
 }
 
 // 精簡模式的一天：每位有案件或請假的測量員一行，顯示各案件的時間與請假類別；點一下開當天明細
-const LEAVE_SHORT: Record<string, string> = { "休假": "休", "出差": "差", "上課": "課" };
+const LEAVE_SHORT: Record<string, string> = { "休假": "休", "出差／上課": "差", "出差": "差", "上課": "課" };
 function CompactDay({ cases, day, leaves, surveyors, colors, dimmed, onOpen, isDim, twoCols, testId }: {
   cases: SurveyCase[];
   day: string;

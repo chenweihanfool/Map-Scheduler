@@ -257,12 +257,25 @@ export const updateSettingsSchema = z.object({
 export type UpdateSettings = z.infer<typeof updateSettingsSchema>;
 export type SystemSettings = typeof systemSettings.$inferSelect;
 
+// 請假類型（比照「測量案件排程」）：休假、出差／上課，月曆以不同顏色標示。
+// v2.40.0 起「出差」與「上課」併成一種「出差／上課」；舊資料啟動時改寫，外部（HERMES 等）傳來的舊名稱也自動對應。
+export const LEAVE_TYPES = ["休假", "出差／上課"] as const;
+export type LeaveType = (typeof LEAVE_TYPES)[number];
+export const TRIP_TYPE: LeaveType = "出差／上課";
+export function normalizeLeaveType(t: unknown): unknown {
+  if (typeof t !== "string") return t;
+  const s = t.trim();
+  if (s === "出差" || s === "上課" || s === "出差/上課" || s === "出差、上課" || s === "公差") return TRIP_TYPE;
+  return s;
+}
+export const leaveTypeField = z.preprocess((v) => (v == null ? undefined : normalizeLeaveType(v)), z.enum(LEAVE_TYPES).optional());
+
 // Surveyor leaves table (測量員請假)
 export const surveyorLeaves = pgTable("surveyor_leaves", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   surveyorId: varchar("surveyor_id").notNull().references(() => surveyors.id, { onDelete: "cascade" }),
   surveyorName: text("surveyor_name").notNull(), // 備份名稱方便查詢
-  leaveType: text("leave_type").notNull().default("休假"), // 休假／出差／上課
+  leaveType: text("leave_type").notNull().default("休假"), // 休假／出差／上課（LEAVE_TYPES）
   startDatetime: text("start_datetime").notNull(), // 請假開始時間 (YYYY-MM-DD HH:MM format)
   endDatetime: text("end_datetime").notNull(),     // 請假結束時間 (YYYY-MM-DD HH:MM format)
   reason: text("reason"), // 請假原因
@@ -286,7 +299,7 @@ export const updateAssistantSchema = insertAssistantSchema.partial();
 export type Assistant = typeof assistants.$inferSelect;
 export type InsertAssistant = z.infer<typeof insertAssistantSchema>;
 
-// 助理請假（休假／出差／上課）：不影響排件，只在排件時給課長參考
+// 助理請假（休假、出差／上課）：不影響排件，只在排件時給課長參考
 export const assistantLeaves = pgTable("assistant_leaves", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   assistantId: varchar("assistant_id").notNull().references(() => assistants.id, { onDelete: "cascade" }),
@@ -297,7 +310,7 @@ export const assistantLeaves = pgTable("assistant_leaves", {
   reason: text("reason"),
   createdAt: timestamp("created_at").defaultNow(),
 });
-export const insertAssistantLeaveSchema = createInsertSchema(assistantLeaves).omit({ id: true, createdAt: true });
+export const insertAssistantLeaveSchema = createInsertSchema(assistantLeaves).omit({ id: true, createdAt: true }).extend({ leaveType: leaveTypeField });
 export type AssistantLeave = typeof assistantLeaves.$inferSelect;
 export type InsertAssistantLeave = z.infer<typeof insertAssistantLeaveSchema>;
 
@@ -305,13 +318,10 @@ export const insertSurveyorLeaveSchema = createInsertSchema(surveyorLeaves).omit
   id: true,
   createdAt: true,
   externalId: true,
-});
+}).extend({ leaveType: leaveTypeField });
 
 export type InsertSurveyorLeave = z.infer<typeof insertSurveyorLeaveSchema>;
 
-// 請假類型（比照「測量案件排程」）：休假、出差、上課，月曆以不同顏色標示
-export const LEAVE_TYPES = ["休假", "出差", "上課"] as const;
-export type LeaveType = (typeof LEAVE_TYPES)[number];
 export type SurveyorLeave = typeof surveyorLeaves.$inferSelect;
 
 // Custom case types table (自訂案件類型)
