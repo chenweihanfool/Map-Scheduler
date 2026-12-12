@@ -26,10 +26,20 @@ import { isPostponePending, type SurveyCase, type Surveyor, type SystemSettings 
 import { useToast } from "@/hooks/use-toast";
 import { surveyorColorStyle } from "@/lib/surveyor-colors";
 
-const APP_VERSION = "v2.39.0";
-const RELEASE_DATE = "2026-12-05";
+const APP_VERSION = "v2.40.0";
+const RELEASE_DATE = "2026-12-12";
 
 const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: "v2.40.0",
+    date: "2026-12-12",
+    items: [
+      "一天一天登記的連續請假自動合成一筆（同一人、同類型的整天請假，中間只隔週末或假日也算連續；測量員與助理都適用，舊資料啟動時也會整理）；HERMES 寫入、有外部編號的請假不動",
+      "「出差」與「上課」合併成一種「出差／上課」（紫色），歷史資料一併改過；外部傳來的舊名稱會自動對應",
+      "手機版請假改成整頁一步一步登記：先確認是誰（預設是自己，可換人）→ 選休假或出差／上課 → 選填說明 → 在月曆上點選日期（可多選、選全天／上午／下午），上方「取消」、下方「上一步」，不再用角落的小叉叉",
+      "手機版「你是哪一位？」可切換「我是測量員／我是助理」：助理的「我的」「月曆」顯示搭配的測量員那一組的案件和自己的請假，非固定助理顯示大家；電腦版改了助理搭配會自動跟著更新",
+    ],
+  },
   {
     version: "v2.39.0",
     date: "2026-12-05",

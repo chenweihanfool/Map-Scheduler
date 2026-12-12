@@ -2,7 +2,8 @@ import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
-import { upgradeAgents, upgradeCaseTypeAliases, upgradeCourtFields, upgradeLeaveType, upgradeLeaveExternalId, upgradeCaseUpdatedAt, upgradeTimeFormat, upgradeAssistants, upgradePostponeFields, upgradeReceiveFields, upgradeSurveyorColor, upgradeWorkdayOverrides } from "./schema-upgrade";
+import { upgradeAgents, upgradeCaseTypeAliases, upgradeCourtFields, upgradeLeaveType, upgradeLeaveExternalId, upgradeCaseUpdatedAt, upgradeTimeFormat, upgradeAssistants, upgradePostponeFields, upgradeReceiveFields, upgradeSurveyorColor, upgradeWorkdayOverrides, upgradeTripClassType } from "./schema-upgrade";
+import { mergeConsecutiveLeaves } from "./leave-merge";
 
 const app = express();
 const httpServer = createServer(app);
@@ -79,6 +80,9 @@ app.use((req, res, next) => {
   await upgradeCaseUpdatedAt();
   await upgradeTimeFormat();
   await upgradeAssistants();
+  await upgradeTripClassType();
+  // 一天一天登記的連續請假，啟動時先整理一次（之後每次存檔也會整理）
+  await mergeConsecutiveLeaves().catch((error) => console.error("連續請假合併失敗：", error));
   await registerRoutes(httpServer, app);
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {

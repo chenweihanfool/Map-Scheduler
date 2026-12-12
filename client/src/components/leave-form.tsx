@@ -29,35 +29,36 @@ import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { cn } from "@/lib/utils";
 import { caseLabel } from "@/lib/receive";
-import { LEAVE_TYPES, isMultiDay, lastDateOf, addDaysIso, daysBetween, type LeaveType, type SurveyCase, type Surveyor, type SurveyorLeave, type Assistant, type AssistantLeave } from "@shared/schema";
+import { LEAVE_TYPES, normalizeLeaveType, isMultiDay, lastDateOf, addDaysIso, daysBetween, type LeaveType, type SurveyCase, type Surveyor, type SurveyorLeave, type Assistant, type AssistantLeave } from "@shared/schema";
 import { useWorkdays } from "@/hooks/use-workdays";
 import { recommendSlot } from "@/lib/recommend-date";
 import { useReschedule } from "@/lib/reschedule";
 
-// 三種類型的顏色比照「測量案件排程」：休假橘、出差紫、上課藍
+// 兩種類型的顏色比照「測量案件排程」：休假橘、出差／上課紫（v2.40.0 起出差、上課併成一種）
 export const LEAVE_STYLES: Record<LeaveType, { text: string; chip: string; active: string }> = {
   "休假": {
     text: "text-orange-600 dark:text-orange-400",
     chip: "border-orange-300 text-orange-700 dark:border-orange-800 dark:text-orange-300",
     active: "bg-orange-500 text-white border-orange-500 hover:bg-orange-500/90",
   },
-  "出差": {
+  "出差／上課": {
     text: "text-purple-600 dark:text-purple-400",
     chip: "border-purple-300 text-purple-700 dark:border-purple-800 dark:text-purple-300",
     active: "bg-purple-500 text-white border-purple-500 hover:bg-purple-500/90",
   },
-  "上課": {
-    text: "text-sky-600 dark:text-sky-400",
-    chip: "border-sky-300 text-sky-700 dark:border-sky-800 dark:text-sky-300",
-    active: "bg-sky-500 text-white border-sky-500 hover:bg-sky-500/90",
-  },
+};
+
+// 舊資料的「出差」「上課」也當成「出差／上課」
+export const asLeaveType = (type?: string | null): LeaveType => {
+  const t = normalizeLeaveType(type ?? "");
+  return (LEAVE_TYPES as readonly unknown[]).includes(t) ? (t as LeaveType) : "休假";
 };
 
 // 月曆橫條的材質類別（見 index.css 的 .leave-bar）
-export const LEAVE_BAR_CLASS: Record<LeaveType, string> = { "休假": "lv-vacation", "出差": "lv-trip", "上課": "lv-class" };
-export const leaveBarClass = (type?: string | null) => `leave-bar ${LEAVE_BAR_CLASS[(type as LeaveType) in LEAVE_BAR_CLASS ? (type as LeaveType) : "休假"]}`;
+export const LEAVE_BAR_CLASS: Record<LeaveType, string> = { "休假": "lv-vacation", "出差／上課": "lv-trip" };
+export const leaveBarClass = (type?: string | null) => `leave-bar ${LEAVE_BAR_CLASS[asLeaveType(type)]}`;
 
-export const leaveStyle = (type?: string | null) => LEAVE_STYLES[(type as LeaveType) in LEAVE_STYLES ? (type as LeaveType) : "休假"];
+export const leaveStyle = (type?: string | null) => LEAVE_STYLES[asLeaveType(type)];
 
 // 時段快選：同一天的上午、下午、全天
 const PERIODS = [
@@ -108,16 +109,16 @@ interface LeaveFormProps {
   onCancel: () => void;
 }
 
-// 登記／編輯請假（休假、出差、上課）：請假管理頁與「新增案件」視窗共用
+// 登記／編輯請假（休假、出差／上課）：請假管理頁與「新增案件」視窗共用
 export function LeaveForm({ open, editingLeave, defaultDate, onDone, onCancel }: LeaveFormProps) {
   const { toast } = useToast();
   const [conflictOpen, setConflictOpen] = useState(false);
   const [conflicts, setConflicts] = useState<ConflictCase[]>([]);
-  // 還沒登記成功、等使用者確認的請假（多人出差時可能有好幾位測量員都有排定案件）
+  // 還沒登記成功、等使用者確認的請假（多人出差／上課時可能有好幾位測量員都有排定案件）
   const [pendingList, setPendingList] = useState<PendingLeave[]>([]);
   const pending = pendingList[0] ?? null;
   const [saving, setSaving] = useState(false);
-  // 出差、上課可以一次登記多人（測量員、助理都可以選）
+  // 出差／上課可以一次登記多人（測量員、助理都可以選）
   const [people, setPeople] = useState<Person[]>([]);
   const { move, alert: rescheduleAlert } = useReschedule();
   const { info: dayInfo } = useWorkdays();
@@ -177,7 +178,7 @@ export function LeaveForm({ open, editingLeave, defaultDate, onDone, onCancel }:
         kind: editingLeave.kind ?? "surveyor",
         surveyorId: editingLeave.surveyorId,
         surveyorName: editingLeave.surveyorName,
-        leaveType: (LEAVE_TYPES as readonly string[]).includes(editingLeave.leaveType) ? (editingLeave.leaveType as LeaveType) : "休假",
+        leaveType: asLeaveType(editingLeave.leaveType),
         startDate: startDate || "",
         startTime: startTime || "08:00",
         endDate: endDate || "",
@@ -253,7 +254,7 @@ export function LeaveForm({ open, editingLeave, defaultDate, onDone, onCancel }:
   const saveMutation = { isPending: saving };
 
   const set = (patch: Partial<ReturnType<typeof blank>>) => setFormData((prev) => ({ ...prev, ...patch }));
-  // 出差、上課可多人；休假、編輯既有請假只能一人
+  // 出差／上課可多人；休假、編輯既有請假只能一人
   const multi = !editingLeave && formData.leaveType !== "休假";
   const pickType = (t: LeaveType) => {
     if (t === "休假" && multi && people.length) {
@@ -305,7 +306,7 @@ export function LeaveForm({ open, editingLeave, defaultDate, onDone, onCancel }:
       <div className="space-y-4 py-2">
         <div className="space-y-2">
           <Label>類型</Label>
-          <div className="grid grid-cols-3 gap-2" data-testid="seg-leave-type">
+          <div className="grid grid-cols-2 gap-2" data-testid="seg-leave-type">
             {LEAVE_TYPES.map((t) => (
               <Button
                 key={t}
@@ -356,7 +357,7 @@ export function LeaveForm({ open, editingLeave, defaultDate, onDone, onCancel }:
                   </div>
                 </div>
               ))}
-            <p className="text-xs text-muted-foreground">同一趟出差、上課的人一起勾選，會各自登記一筆，時間與說明相同。</p>
+            <p className="text-xs text-muted-foreground">同一趟出差或上課的人一起勾選，會各自登記一筆，時間與說明相同。</p>
           </div>
         ) : (
         <div className="space-y-2">
@@ -468,7 +469,7 @@ export function LeaveForm({ open, editingLeave, defaultDate, onDone, onCancel }:
           <Input
             value={formData.reason}
             onChange={(e) => set({ reason: e.target.value })}
-            placeholder={formData.leaveType === "上課" ? "例：縣府上課、選舉講習" : formData.leaveType === "出差" ? "例：地政局開會" : "例：特休、病假"}
+            placeholder={formData.leaveType === "休假" ? "例：特休、病假" : "例：地政局開會、縣府上課、選舉講習"}
             data-testid="input-leave-reason"
           />
         </div>

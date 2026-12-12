@@ -234,3 +234,15 @@ export async function upgradeLeaveExternalId(): Promise<void> {
     console.error("請假外部編號欄位升級失敗：", error);
   }
 }
+
+// v2.40.0「出差」與「上課」併成「出差／上課」：把歷史資料一併改寫（只改舊名稱的列，重複執行沒有影響）
+export async function upgradeTripClassType(): Promise<void> {
+  try {
+    const r1 = await pool.query("UPDATE mapscheduler.surveyor_leaves SET leave_type = '出差／上課' WHERE leave_type IN ('出差', '上課', '出差/上課')");
+    const r2 = await pool.query("UPDATE mapscheduler.assistant_leaves SET leave_type = '出差／上課' WHERE leave_type IN ('出差', '上課', '出差/上課')");
+    const n = (r1.rowCount ?? 0) + (r2.rowCount ?? 0);
+    if (n) console.log(`[schema] 出差、上課併成「出差／上課」：測量員 ${r1.rowCount ?? 0} 筆、助理 ${r2.rowCount ?? 0} 筆`);
+  } catch (error) {
+    console.error("出差／上課類型合併失敗：", error);
+  }
+}

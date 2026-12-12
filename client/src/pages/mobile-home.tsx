@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
 import { CaseFormDialog } from "@/components/case-form-dialog";
+import { MobileLeaveWizard, type Person } from "@/components/mobile-leave-wizard";
 import { PostponeDialog, ChangePostponeDateDialog, useCancelPostpone } from "@/components/postpone-dialog";
 import { useWorkdays } from "@/hooks/use-workdays";
 import { surveyorColorKey, COLOR_STYLES } from "@/lib/surveyor-colors";
@@ -17,15 +18,18 @@ import { useCaseDays } from "@/lib/multiday";
 import { applicantText, caseLabel } from "@/lib/receive";
 import { queryClient } from "@/lib/queryClient";
 import { cn } from "@/lib/utils";
-import { isMultiDay, lastDateOf, occupiesHalf, isPostponed, isPostponePending, subsOf, type Agent, type AssistantLeave, type SurveyCase, type Surveyor, type SurveyorLeave } from "@shared/schema";
+import { isMultiDay, lastDateOf, occupiesHalf, isPostponed, isPostponePending, subsOf, type Agent, type Assistant, type AssistantLeave, type SurveyCase, type Surveyor, type SurveyorLeave } from "@shared/schema";
 
 // 手機版：以「我的排程」為主的 App 式介面。新增、編輯等功能保留但放在次要位置
 const ME_KEY = "ms-me";
+const ME_KIND_KEY = "ms-me-kind";   // v2.40.0：測量員或助理
+type MeKind = "surveyor" | "assistant";
 const WEEK = ["日", "一", "二", "三", "四", "五", "六"];
 type Tab = "mine" | "month" | "all" | "more";
 
 const readMe = () => { try { return localStorage.getItem(ME_KEY) ?? ""; } catch { return ""; } };
-const saveMe = (v: string) => { try { localStorage.setItem(ME_KEY, v); } catch { /* 只影響這次 */ } };
+const readMeKind = (): MeKind => { try { return localStorage.getItem(ME_KIND_KEY) === "assistant" ? "assistant" : "surveyor"; } catch { return "surveyor"; } };
+const saveMe = (v: string, kind: MeKind) => { try { localStorage.setItem(ME_KEY, v); localStorage.setItem(ME_KIND_KEY, kind); } catch { /* 只影響這次 */ } };
 const iso = (d: Date) => format(d, "yyyy-MM-dd");
 const timeOf = (t: string) => t.match(/\d{1,2}:\d{2}/)?.[0] ?? t;
 
@@ -41,7 +45,9 @@ type Item = { kind: "case"; c: SurveyCase } | { kind: "leave"; l: SurveyorLeave 
 
 export default function MobileHome() {
   const [me, setMeState] = useState(readMe);
-  const setMe = (v: string) => { setMeState(v); saveMe(v); };
+  const [meKind, setMeKind] = useState<MeKind>(readMeKind);
+  const setMe = (v: string, kind: MeKind = "surveyor") => { setMeState(v); setMeKind(kind); saveMe(v, kind); };
+  const [wizard, setWizard] = useState(false);   // 手機版請假登記（整頁）
   const [tab, setTab] = useState<Tab>("mine");
   const [detail, setDetail] = useState<SurveyCase | null>(null);
   const [leaveDetail, setLeaveDetail] = useState<SurveyorLeave | null>(null);
@@ -69,7 +75,14 @@ export default function MobileHome() {
   const { info: dayInfo } = useWorkdays();
   const { onDay, dayTag } = useCaseDays();
   const { assistants, leaves: asstLeaves } = useAssistants();
-  const who = me === "*" ? "" : me;   // "*" = 只看全部
+  // 助理：看搭配的測量員那一組的案件；非固定助理（或找不到搭配的測量員）看大家。
+  // 每次都從助理名單即時推算，之後在電腦版改了搭配，這裡會自動跟著更新
+  const myAsst = meKind === "assistant" && me !== "*" ? assistants.find((a) => a.name === me) : undefined;
+  const partner = myAsst?.surveyorId ? surveyors.find((s) => s.id === myAsst.surveyorId) : undefined;
+  const who = me === "*" ? "" : meKind === "assistant" ? (partner?.name ?? "") : me;   // "*" = 只看全部
+  const mePerson: Person | null = me === "*" ? null
+    : meKind === "assistant" ? (myAsst ? { kind: "assistant", id: myAsst.id, name: myAsst.name } : null)
+    : (() => { const s = surveyors.find((x) => x.name === me); return s ? { kind: "surveyor", id: s.id, name: s.name } : null; })();
 
   const colorOf = (name: string) => {
     const i = surveyors.findIndex((s) => s.name === name);
@@ -85,7 +98,10 @@ export default function MobileHome() {
       .sort((a, b) => t(a).localeCompare(t(b)));
     const ls = leaves.filter((l) => (!who || l.surveyorName === who) && l.startDatetime.slice(0, 10) <= date && l.endDatetime.slice(0, 10) >= date);
     const extra: Item[] = [];
-    if (who) {
+    if (who && myAsst) {
+      // 助理看自己那一組：多列出自己的請假
+      assistantLeavesOn(asstLeaves, date).filter((l) => l.assistantId === myAsst.id).forEach((l) => extra.push({ kind: "asst", l }));
+    } else if (who) {
       const me = surveyors.find((s) => s.name === who);
       (["am", "pm"] as const).forEach((h) => {
         const st = assistantStatus(me, date, h, assistants, asstLeaves);
@@ -106,7 +122,7 @@ export default function MobileHome() {
       if (items.length || i === 0) out.push({ date: d, items });
     }
     return out;
-  }, [cases, leaves, who, today, assistants, asstLeaves, surveyors, onDay]);
+  }, [cases, leaves, who, myAsst, today, assistants, asstLeaves, surveyors, onDay]);
 
   const nextCase = upcoming.flatMap((d) => d.items).find((x) => x.kind === "case" && !isPostponed(x.c) && (x.c.surveyDate > today || (x.c.surveyDate === today && timeOf(x.c.scheduledTime) >= format(new Date(), "HH:mm")))) as { kind: "case"; c: SurveyCase } | undefined;
   const weekEnd = iso(addDays(startOfWeek(base, { weekStartsOn: 1 }), 6));
@@ -119,7 +135,7 @@ export default function MobileHome() {
     return out;
   }, [month]);
 
-  if (!me) return <PickMe surveyors={surveyors} onPick={setMe} />;
+  if (!me) return <PickMe surveyors={surveyors} assistants={assistants} onPick={setMe} />;
 
   const latest = (c: SurveyCase) => cases.find((x) => x.id === c.id) ?? c;   // 背景更新後用最新內容
   const openEdit = (c: SurveyCase) => { setDetail(null); setForm({ open: true, edit: latest(c) }); };
@@ -222,7 +238,7 @@ export default function MobileHome() {
               {dataUpdatedAt > 0 && <span className="ml-2 opacity-70" data-testid="m-updated">更新於 {format(dataUpdatedAt, "HH:mm")}</span>}
             </div>
             <div className="text-lg font-bold leading-tight truncate">
-              {tab === "mine" ? (who ? `${who} 的排程` : "所有人的排程") : tab === "month" ? "月曆" : tab === "all" ? "大家的排程" : "更多"}
+              {tab === "mine" ? (myAsst ? (partner ? `${partner.name} 組的排程` : "大家的排程") : who ? `${who} 的排程` : "所有人的排程") : tab === "month" ? "月曆" : tab === "all" ? "大家的排程" : "更多"}
             </div>
           </div>
           <button type="button" onClick={refresh} className="h-10 w-10 rounded-full grid place-items-center hover:bg-muted" aria-label="重新整理" data-testid="m-refresh">
@@ -231,7 +247,7 @@ export default function MobileHome() {
           {/* 手機版也給助理登記請假用：只留請假／出差／上課，不提供新增案件，避免誤排件 */}
           <button
             type="button"
-            onClick={() => setForm({ open: true, kind: "leave" })}
+            onClick={() => setWizard(true)}
             className="shrink-0 h-10 pl-3 pr-3.5 rounded-full flex items-center gap-1.5 bg-red-600 text-white text-sm font-bold shadow-md shadow-red-600/30 ring-2 ring-red-600/20 active:scale-95 transition"
             data-testid="m-leave"
           >
@@ -273,7 +289,7 @@ export default function MobileHome() {
               <div className="grid grid-cols-7 text-center text-[11px] text-muted-foreground pb-1">{WEEK.map((w) => <div key={w}>{w}</div>)}</div>
               <div className="grid grid-cols-7 gap-y-1">
                 {monthDays.map((d) => {
-                  const k = iso(d), items = itemsOn(k, who), n = items.filter((x) => x.kind === "case" && !isPostponed(x.c)).length, lv = items.some((x) => x.kind === "leave");
+                  const k = iso(d), items = itemsOn(k, who), n = items.filter((x) => x.kind === "case" && !isPostponed(x.c)).length, lv = items.some((x) => x.kind === "leave" || (x.kind === "asst" && !!myAsst && x.l.assistantId === myAsst.id));
                   const wd = dayInfo(k), sel = k === pickDay;
                   return (
                     <button key={k} type="button" onClick={() => setPickDay(k)} className={cn("h-12 rounded-xl flex flex-col items-center justify-center", !isSameMonth(d, month) && "opacity-35", sel && "bg-primary text-primary-foreground")} data-testid={`m-day-${k}`}>
@@ -302,15 +318,15 @@ export default function MobileHome() {
           <div className="space-y-4">
             <div className="rounded-3xl bg-card shadow-sm ring-1 ring-black/5 dark:ring-white/10 overflow-hidden">
               <div className="px-4 pt-4 pb-2 text-xs text-muted-foreground">我是</div>
-              {[{ name: "*", label: "只看全部（不指定）" }, ...surveyors.map((s) => ({ name: s.name, label: s.name }))].map((o) => (
-                <button key={o.name} type="button" onClick={() => setMe(o.name)} className="w-full flex items-center gap-3 px-4 py-3 border-t border-border/60 text-left active:bg-muted">
-                  <UserRound className="h-5 w-5 text-muted-foreground" /><span className="flex-1">{o.label}</span>
-                  {me === o.name && <Check className="h-5 w-5 text-primary" />}
-                </button>
-              ))}
+              <WhoPicker surveyors={surveyors} assistants={assistants} me={me} meKind={meKind} onPick={setMe} compact />
+              {meKind === "assistant" && me !== "*" && (
+                <p className="px-4 pb-3 text-xs text-muted-foreground" data-testid="m-asst-note">
+                  {!myAsst ? "名單裡找不到你的名字，先顯示大家的排程。" : partner ? `「我的」「月曆」顯示 ${partner.name} 組的案件與你的請假。` : "非固定助理：「我的」「月曆」顯示大家的排程。"}
+                </p>
+              )}
             </div>
             <div className="rounded-3xl bg-card shadow-sm ring-1 ring-black/5 dark:ring-white/10 overflow-hidden">
-              <MoreRow icon={<CalendarOff className="h-5 w-5 text-red-600" />} label="請假／出差／上課" onClick={() => setForm({ open: true, kind: "leave" })} />
+              <MoreRow icon={<CalendarOff className="h-5 w-5 text-red-600" />} label="請假／出差／上課" onClick={() => setWizard(true)} />
               <MoreRow icon={<Monitor className="h-5 w-5 text-muted-foreground" />} label="切換到電腦版畫面" onClick={() => { try { localStorage.setItem("ms-view", "desktop"); } catch { /* */ } location.reload(); }} />
             </div>
           </div>
@@ -418,6 +434,7 @@ export default function MobileHome() {
         onChangePostponeDate={(c) => setChangeDateCase(c)}
         onCancelPostpone={(c) => cancelPostpone.mutate(c.id)}
       />
+      <MobileLeaveWizard open={wizard} onClose={() => setWizard(false)} me={mePerson} today={today} />
       <PostponeDialog open={!!postponeCase} onOpenChange={(o) => !o && setPostponeCase(null)} caseData={postponeCase} />
       <ChangePostponeDateDialog open={!!changeDateCase} onOpenChange={(o) => !o && setChangeDateCase(null)} caseData={changeDateCase} />
     </div>
@@ -432,22 +449,51 @@ function MoreRow({ icon, label, onClick }: { icon: React.ReactNode; label: strin
   );
 }
 
-// 第一次打開：選「我是誰」，之後只看自己的排程（在「更多」可以改）
-function PickMe({ surveyors, onPick }: { surveyors: Surveyor[]; onPick: (v: string) => void }) {
+// 「我是誰」：先選測量員或助理，再選名字。助理會顯示搭配的測量員
+function WhoPicker({ surveyors, assistants, me, meKind, onPick, compact }: {
+  surveyors: Surveyor[]; assistants: Assistant[]; me?: string; meKind?: MeKind; onPick: (v: string, kind: MeKind) => void; compact?: boolean;
+}) {
+  const [kind, setKind] = useState<MeKind>(meKind ?? "surveyor");
+  const list = kind === "surveyor"
+    ? surveyors.map((s) => ({ key: s.id, name: s.name, sub: s.businessAttribute ?? "" }))
+    : assistants.map((a) => ({ key: a.id, name: a.name, sub: surveyors.find((s) => s.id === a.surveyorId)?.name ? `${surveyors.find((s) => s.id === a.surveyorId)!.name} 組` : "非固定" }));
   return (
-    <div className="min-h-[100dvh] bg-background px-5 flex flex-col" style={{ paddingTop: "calc(48px + env(safe-area-inset-top))", paddingBottom: "env(safe-area-inset-bottom)" }}>
-      <img src="/icon-192.png" alt="" className="h-16 w-16 rounded-2xl shadow-md" />
-      <h1 className="mt-5 text-2xl font-bold">你是哪一位？</h1>
-      <p className="mt-1 text-sm text-muted-foreground">選好後首頁會只顯示你的排程，之後可以在「更多」更改。</p>
-      <div className="mt-6 grid grid-cols-2 gap-2.5">
-        {surveyors.map((s) => (
-          <button key={s.id} type="button" onClick={() => onPick(s.name)} className="rounded-2xl bg-card p-4 text-left shadow-sm ring-1 ring-black/5 dark:ring-white/10 active:scale-[0.98] transition" data-testid={`m-pick-${s.name}`}>
-            <div className="font-semibold">{s.name}</div>
-            <div className="text-xs text-muted-foreground">{s.businessAttribute}</div>
+    <div className={cn(compact ? "px-4 pb-4" : "")}>
+      <div className="grid grid-cols-2 gap-1 rounded-2xl bg-muted p-1" role="tablist" data-testid="m-kind">
+        {([["surveyor", "我是測量員"], ["assistant", "我是助理"]] as const).map(([k, label]) => (
+          <button key={k} type="button" role="tab" aria-selected={kind === k} onClick={() => setKind(k)} className={cn("h-11 rounded-xl text-sm font-semibold transition", kind === k ? "bg-background shadow-sm text-foreground" : "text-muted-foreground")} data-testid={`m-kind-${k}`}>
+            {label}
           </button>
         ))}
       </div>
-      <button type="button" onClick={() => onPick("*")} className="mt-4 py-3 text-sm text-primary" data-testid="m-pick-all">只看全部，不指定</button>
+      {kind === "assistant" && <p className="mt-2 text-xs text-muted-foreground">選好後會顯示你那一組測量員的案件；非固定助理顯示大家的排程。</p>}
+      <div className="mt-3 grid grid-cols-2 gap-2.5">
+        {list.map((o) => {
+          const sel = me === o.name && meKind === kind;
+          return (
+            <button key={o.key} type="button" onClick={() => onPick(o.name, kind)} className={cn("rounded-2xl p-4 text-left shadow-sm ring-1 active:scale-[0.98] transition", sel ? "bg-primary text-primary-foreground ring-primary" : "bg-card ring-black/5 dark:ring-white/10")} data-testid={`m-pick-${o.name}`}>
+              <div className="font-semibold flex items-center gap-1">{o.name}{sel && <Check className="h-4 w-4 ml-auto" />}</div>
+              <div className={cn("text-xs", sel ? "text-primary-foreground/80" : "text-muted-foreground")}>{o.sub}</div>
+            </button>
+          );
+        })}
+        {list.length === 0 && <div className="col-span-2 text-sm text-muted-foreground py-4 text-center">{kind === "assistant" ? "還沒有助理名單，請在電腦版「請假管理」新增" : "載入中…"}</div>}
+      </div>
+      <button type="button" onClick={() => onPick("*", "surveyor")} className={cn("mt-3 w-full py-3 text-sm rounded-2xl", me === "*" ? "bg-primary/10 text-primary font-semibold" : "text-primary")} data-testid="m-pick-all">
+        只看全部，不指定{me === "*" ? " ✓" : ""}
+      </button>
+    </div>
+  );
+}
+
+// 第一次打開：選「我是誰」，之後只看自己的排程（在「更多」可以改）
+function PickMe({ surveyors, assistants, onPick }: { surveyors: Surveyor[]; assistants: Assistant[]; onPick: (v: string, kind: MeKind) => void }) {
+  return (
+    <div className="min-h-[100dvh] bg-background px-5 pb-8 flex flex-col" style={{ paddingTop: "calc(48px + env(safe-area-inset-top))", paddingBottom: "calc(32px + env(safe-area-inset-bottom))" }}>
+      <img src="/icon-192.png" alt="" className="h-16 w-16 rounded-2xl shadow-md" />
+      <h1 className="mt-5 text-2xl font-bold">你是哪一位？</h1>
+      <p className="mt-1 mb-5 text-sm text-muted-foreground">選好後首頁會只顯示你的排程，之後可以在「更多」更改。</p>
+      <WhoPicker surveyors={surveyors} assistants={assistants} onPick={onPick} />
     </div>
   );
 }
