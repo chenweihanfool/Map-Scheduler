@@ -26,10 +26,17 @@ import { isPostponePending, type SurveyCase, type Surveyor, type SystemSettings 
 import { useToast } from "@/hooks/use-toast";
 import { surveyorColorStyle } from "@/lib/surveyor-colors";
 
-const APP_VERSION = "v2.40.0";
+const APP_VERSION = "v2.40.1";
 const RELEASE_DATE = "2026-12-12";
 
 const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: "v2.40.1",
+    date: "2026-12-12",
+    items: [
+      "手機版改版後請每個人重新選一次身分（測量員或助理），避免之前有助理選成測量員而看到錯的排程；重選後就不會再問",
+    ],
+  },
   {
     version: "v2.40.0",
     date: "2026-12-12",
