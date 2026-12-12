@@ -27,9 +27,14 @@ type MeKind = "surveyor" | "assistant";
 const WEEK = ["日", "一", "二", "三", "四", "五", "六"];
 type Tab = "mine" | "month" | "all" | "more";
 
-const readMe = () => { try { return localStorage.getItem(ME_KEY) ?? ""; } catch { return ""; } };
+// v2.40.1：身分多了「測量員／助理」，之前選過的（有助理選成測量員）一律請大家重選一次。
+// 重選後記下版本，之後就不再問
+const ME_VER_KEY = "ms-me-ver", ME_VER = "2";
+const meIsCurrent = () => { try { return localStorage.getItem(ME_VER_KEY) === ME_VER; } catch { return false; } };
+const hadOldMe = () => { try { return !meIsCurrent() && !!localStorage.getItem(ME_KEY); } catch { return false; } };
+const readMe = () => { try { return meIsCurrent() ? localStorage.getItem(ME_KEY) ?? "" : ""; } catch { return ""; } };
 const readMeKind = (): MeKind => { try { return localStorage.getItem(ME_KIND_KEY) === "assistant" ? "assistant" : "surveyor"; } catch { return "surveyor"; } };
-const saveMe = (v: string, kind: MeKind) => { try { localStorage.setItem(ME_KEY, v); localStorage.setItem(ME_KIND_KEY, kind); } catch { /* 只影響這次 */ } };
+const saveMe = (v: string, kind: MeKind) => { try { localStorage.setItem(ME_KEY, v); localStorage.setItem(ME_KIND_KEY, kind); localStorage.setItem(ME_VER_KEY, ME_VER); } catch { /* 只影響這次 */ } };
 const iso = (d: Date) => format(d, "yyyy-MM-dd");
 const timeOf = (t: string) => t.match(/\d{1,2}:\d{2}/)?.[0] ?? t;
 
@@ -45,6 +50,7 @@ type Item = { kind: "case"; c: SurveyCase } | { kind: "leave"; l: SurveyorLeave 
 
 export default function MobileHome() {
   const [me, setMeState] = useState(readMe);
+  const [repick] = useState(hadOldMe);   // 之前選過、改版後要重選
   const [meKind, setMeKind] = useState<MeKind>(readMeKind);
   const setMe = (v: string, kind: MeKind = "surveyor") => { setMeState(v); setMeKind(kind); saveMe(v, kind); };
   const [wizard, setWizard] = useState(false);   // 手機版請假登記（整頁）
@@ -135,7 +141,7 @@ export default function MobileHome() {
     return out;
   }, [month]);
 
-  if (!me) return <PickMe surveyors={surveyors} assistants={assistants} onPick={setMe} />;
+  if (!me) return <PickMe surveyors={surveyors} assistants={assistants} onPick={setMe} again={repick} />;
 
   const latest = (c: SurveyCase) => cases.find((x) => x.id === c.id) ?? c;   // 背景更新後用最新內容
   const openEdit = (c: SurveyCase) => { setDetail(null); setForm({ open: true, edit: latest(c) }); };
@@ -487,10 +493,15 @@ function WhoPicker({ surveyors, assistants, me, meKind, onPick, compact }: {
 }
 
 // 第一次打開：選「我是誰」，之後只看自己的排程（在「更多」可以改）
-function PickMe({ surveyors, assistants, onPick }: { surveyors: Surveyor[]; assistants: Assistant[]; onPick: (v: string, kind: MeKind) => void }) {
+function PickMe({ surveyors, assistants, onPick, again }: { surveyors: Surveyor[]; assistants: Assistant[]; onPick: (v: string, kind: MeKind) => void; again?: boolean }) {
   return (
     <div className="min-h-[100dvh] bg-background px-5 pb-8 flex flex-col" style={{ paddingTop: "calc(48px + env(safe-area-inset-top))", paddingBottom: "calc(32px + env(safe-area-inset-bottom))" }}>
       <img src="/icon-192.png" alt="" className="h-16 w-16 rounded-2xl shadow-md" />
+      {again && (
+        <div className="mt-5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 ring-1 ring-amber-200 dark:ring-amber-900 p-3 text-sm text-amber-900 dark:text-amber-200" data-testid="m-repick">
+          系統改版：身分多了「測量員」和「助理」，請重新選一次你是誰。助理請先按「我是助理」再選自己的名字。
+        </div>
+      )}
       <h1 className="mt-5 text-2xl font-bold">你是哪一位？</h1>
       <p className="mt-1 mb-5 text-sm text-muted-foreground">選好後首頁會只顯示你的排程，之後可以在「更多」更改。</p>
       <WhoPicker surveyors={surveyors} assistants={assistants} onPick={onPick} />
