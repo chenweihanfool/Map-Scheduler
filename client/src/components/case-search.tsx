@@ -17,7 +17,7 @@ import {
   PopoverAnchor,
 } from "@/components/ui/popover";
 import { Badge } from "@/components/ui/badge";
-import type { SurveyCase } from "@shared/schema";
+import { peopleText, type SurveyCase } from "@shared/schema";
 import { caseLabel, applicantText } from "@/lib/receive";
 
 interface CaseSearchProps {
@@ -143,7 +143,7 @@ export function CaseSearch({ onCaseSelect }: CaseSearchProps) {
                         {applicantText(caseItem) && ` | ${applicantText(caseItem)}`}
                       </div>
                       <div className="text-xs text-muted-foreground">
-                        {caseItem.surveyor} | {fmtCaseDate(caseItem)} {caseItem.scheduledTime}
+                        {peopleText(caseItem)} | {fmtCaseDate(caseItem)} {caseItem.scheduledTime}
                       </div>
                     </div>
                   </CommandItem>

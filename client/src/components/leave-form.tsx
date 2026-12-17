@@ -26,10 +26,10 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
-import { queryClient } from "@/lib/queryClient";
+import { queryClient, apiRequest } from "@/lib/queryClient";
 import { cn } from "@/lib/utils";
 import { caseLabel } from "@/lib/receive";
-import { LEAVE_TYPES, normalizeLeaveType, isMultiDay, lastDateOf, addDaysIso, daysBetween, type LeaveType, type SurveyCase, type Surveyor, type SurveyorLeave, type Assistant, type AssistantLeave } from "@shared/schema";
+import { LEAVE_TYPES, normalizeLeaveType, isHelperOf, helpersOf, isMultiDay, lastDateOf, addDaysIso, daysBetween, type LeaveType, type SurveyCase, type Surveyor, type SurveyorLeave, type Assistant, type AssistantLeave } from "@shared/schema";
 import { useWorkdays } from "@/hooks/use-workdays";
 import { recommendSlot } from "@/lib/recommend-date";
 import { useReschedule } from "@/lib/reschedule";
@@ -135,6 +135,7 @@ export function LeaveForm({ open, editingLeave, defaultDate, onDone, onCancel }:
     conflicts.forEach((cf) => {
       const c = allCases.find((x) => x.id === cf.id);
       if (!c) return;
+      if (cf.who && isHelperOf(c, cf.who)) return;   // 只是協辦請假：不改主辦的案件（改用「移出協辦」）
       const rec = recommendSlot({ surveyor: c.surveyor, cases: booked.filter((x) => x.id !== c.id), leaves, isWorkday: (d) => dayInfo(d).workday, after: pending.endDatetime.slice(0, 10) });
       if (!rec) return;
       out.set(c.id, { date: rec.date, time: rec.time });
@@ -148,6 +149,23 @@ export function LeaveForm({ open, editingLeave, defaultDate, onDone, onCancel }:
     if (!c || !to) return resolve();
     move(c, to, { quiet, onDone: (u) => { if (u) setConflicts((list) => list.filter((x) => x.id !== id)); resolve(); } });
   });
+  // 協辦請假：把這個人從案件的協辦移除，主辦的案件不動
+  const dropHelper = async (id: string, who: string) => {
+    const c = allCases.find((x) => x.id === id);
+    if (!c) return;
+    setMoving(true);
+    try {
+      const rest = helpersOf(c).filter((n) => n !== who);
+      await apiRequest("PATCH", `/api/cases/${id}`, { helpers: rest.length ? rest : null });
+      await queryClient.invalidateQueries({ queryKey: ["/api/cases"] });
+      setConflicts((list) => list.filter((x) => !(x.id === id && x.who === who)));
+      toast({ title: `已把 ${who} 移出協辦`, description: `${c.surveyor} 的案件時間不變` });
+    } catch {
+      toast({ title: "移出協辦失敗", variant: "destructive" });
+    } finally {
+      setMoving(false);
+    }
+  };
   const moveAll = async () => {
     setMoving(true);
     const ids = conflicts.map((c) => c.id).filter((id) => suggestions.has(id));
@@ -500,6 +518,8 @@ export function LeaveForm({ open, editingLeave, defaultDate, onDone, onCancel }:
                 <div className="max-h-60 overflow-y-auto space-y-1 mt-2">
                   {conflicts.map((c) => {
                     const to = suggestions.get(c.id);
+                    const full = allCases.find((x) => x.id === c.id);
+                    const asHelper = !!(full && c.who && isHelperOf(full, c.who));
                     return (
                       <div key={c.id} className="text-xs p-2 bg-muted rounded border flex items-center gap-2" data-testid={`conflict-${c.id}`}>
                         <div className="min-w-0 flex-1">
@@ -507,8 +527,14 @@ export function LeaveForm({ open, editingLeave, defaultDate, onDone, onCancel }:
                           <span className="font-medium">{caseLabel(c)}</span>
                           {" · "}{fmtDate(c.surveyDate)} {c.scheduledTime}
                           {" · "}{c.landParcel}
+                          {asHelper && <span className="ml-1 text-amber-700 dark:text-amber-400">（協辦・主辦 {full!.surveyor}）</span>}
                         </div>
-                        {to && (
+                        {asHelper && (
+                          <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs shrink-0" disabled={moving} onClick={() => dropHelper(c.id, c.who!)} data-testid={`button-drop-helper-${c.id}`}>
+                            移出協辦
+                          </Button>
+                        )}
+                        {to && !asHelper && (
                           <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs shrink-0 gap-1" disabled={moving} onClick={() => moveOne(c.id)} data-testid={`button-move-${c.id}`}>
                             <Sparkles className="h-3 w-3 text-primary" />改到 {fmtDate(to.date)} {to.time}
                           </Button>

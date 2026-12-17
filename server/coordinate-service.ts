@@ -15,10 +15,8 @@ interface CoordinateResult {
 // Data source: https://github.com/g0v/posland/blob/master/section.json
 // Format: { "section_name": { office: "office_code", sect: "section_code" } }
 const MIAOLI_SECTIONS: Record<string, { office: string; sect: string }> = {
-  // 苑裡鎮、通霄鎮 (Office: KC 通霄地政事務所) 由 shared/land-sections.ts 產生
-  ...Object.fromEntries(
-    LAND_SECTIONS.map((s) => [s.name, { office: LAND_OFFICE_CODE, sect: s.code }]),
-  ),
+  // 苑裡鎮、通霄鎮 (Office: KC 通霄地政事務所) 由 shared/land-sections.ts 產生，查詢時動態比對（見 resolveSection），
+  // 這樣「段資料管理」新增的段不用重新啟動就查得到
 
   // 苗栗市 (K01) - Office: KA (苗栗地政事務所)
   "嘉盛段": { office: "KA", sect: "0100" },
@@ -33,8 +31,9 @@ const MIAOLI_SECTIONS: Record<string, { office: string; sect: string }> = {
 // The regex can split names like "苑裡鎮鎮安段" at the wrong 鎮, so fall back to
 // matching known section names against the whole string
 function resolveSection(section: string, landParcel: string): { office: string; sect: string } | undefined {
+  const kc = (name: string) => { const s = LAND_SECTIONS.find((x) => x.name === name); return s ? { office: LAND_OFFICE_CODE, sect: s.code } : undefined; };
   const known = findLandSection(landParcel);
-  return MIAOLI_SECTIONS[section] ?? (known ? MIAOLI_SECTIONS[known.name] : undefined);
+  return kc(section) ?? MIAOLI_SECTIONS[section] ?? (known ? kc(known.name) : undefined);
 }
 
 // Parse land parcel string to extract section name and parcel number
@@ -80,7 +79,7 @@ async function lookupNLSC(landParcel: string): Promise<CoordinateResult | null> 
   const sectionInfo = resolveSection(parsed.section, landParcel);
   if (!sectionInfo) {
     console.log(`Section not found in mapping: ${parsed.section}`);
-    console.log(`Available sections: ${Object.keys(MIAOLI_SECTIONS).slice(0, 10).join(", ")}...`);
+    console.log(`Available sections: ${LAND_SECTIONS.slice(0, 10).map((x) => x.name).join(", ")}...`);
     return null;
   }
 

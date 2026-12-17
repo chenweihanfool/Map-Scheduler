@@ -3,6 +3,7 @@ import { ChevronDown } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { ALL_LAND_SECTIONS, LAND_SECTIONS, sectionLabel, type LandSection } from "@shared/land-sections";
+import { useLandSections } from "@/lib/use-land-sections";
 
 type SectionComboboxProps = Omit<React.ComponentProps<"input">, "value" | "onChange" | "onBlur" | "ref"> & {
   value: string;
@@ -33,7 +34,8 @@ export const SectionCombobox = forwardRef<HTMLInputElement, SectionComboboxProps
     const [highlight, setHighlight] = useState(0);
     const listRef = useRef<HTMLDivElement>(null);
 
-    const options = useMemo(() => matchSections(value || ""), [value]);
+    const { all: sectionsNow } = useLandSections();   // 段資料管理新增後跟著更新
+    const options = useMemo(() => matchSections(value || ""), [value, sectionsNow]);
     // 現行地段優先；舊案件可能是已停用的地段，一樣顯示代碼並標註
     const current =
       LAND_SECTIONS.find((s) => sectionLabel(s) === (value || "").trim()) ??

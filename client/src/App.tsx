@@ -31,8 +31,11 @@ import SettingsPage from "@/pages/settings";
 import SurveyorsPage from "@/pages/surveyors";
 import LeavesPage from "@/pages/leaves";
 import ReportsPage from "@/pages/reports";
+import SectionsPage from "@/pages/sections";
+import { useLandSections } from "@/lib/use-land-sections";
 
 function Router() {
+  useLandSections();   // 段資料管理手動新增的地段，進來就合併進地段清單
   return (
     <Switch>
       <Route path="/" component={HomeSwitch} />
@@ -40,6 +43,7 @@ function Router() {
       <Route path="/surveyors" component={SurveyorsPage} />
       <Route path="/leaves" component={LeavesPage} />
       <Route path="/reports" component={ReportsPage} />
+      <Route path="/sections" component={SectionsPage} />
       <Route component={NotFound} />
     </Switch>
   );

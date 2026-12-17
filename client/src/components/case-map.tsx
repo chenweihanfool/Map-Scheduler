@@ -6,7 +6,7 @@ import "leaflet/dist/leaflet.css";
 import { MapPin } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import type { SurveyCase } from "@shared/schema";
+import { peopleText, type SurveyCase } from "@shared/schema";
 import { caseLabel } from "@/lib/receive";
 
 interface CaseMapProps {
@@ -154,7 +154,7 @@ export function CaseMap({ cases, onCaseClick, selectedCaseId, className, dimPast
                   <p className="text-sm text-muted-foreground mb-1">{caseItem.landParcel}</p>
                   <div className="flex items-center gap-2 mb-2">
                     <Badge variant="secondary" className="text-xs">{caseItem.caseType}</Badge>
-                    <span className="text-xs text-muted-foreground">{caseItem.surveyor}</span>
+                    <span className="text-xs text-muted-foreground">{peopleText(caseItem)}</span>
                   </div>
                   <p className="text-xs text-muted-foreground">
                     {fmtCaseDate(caseItem)} {caseItem.scheduledTime}
