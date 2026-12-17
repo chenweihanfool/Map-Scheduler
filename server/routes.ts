@@ -8,6 +8,24 @@ import { mergeAfterSave } from "./leave-merge";
 import { BUILTIN_LAND_SECTIONS, LAND_SECTIONS, applyCustomSections } from "@shared/land-sections";
 
 // 段資料管理：把資料庫的手動地段合併進共用清單（啟動時與每次修改後）
+// 地段名稱出現在地號裡、還沒有座標的案件，在背景重新查座標（段資料管理新增段之後、以及啟動時）
+export async function relookupSections(names: string[]): Promise<number> {
+  const list = names.filter(Boolean);
+  if (!list.length) return 0;
+  const retry = (await storage.getAllCases()).filter((c) =>
+    c.coordinateStatus !== "success" && c.coordinateStatus !== "processing" && list.some((n) => (c.landParcel || "").includes(n)));
+  (async () => {
+    for (const c of retry) await processCoordinateLookup(c.id).catch((err) => console.error("重新查座標失敗：", err));
+  })();
+  if (retry.length) console.log(`[段資料] ${list.join("、")}：${retry.length} 件案件重新查座標`);
+  return retry.length;
+}
+export async function relookupCustomSections(): Promise<void> {
+  try {
+    const rows = await storage.getLandSections();
+    await relookupSections(rows.filter((r) => !r.retired).map((r) => r.name));
+  } catch (error) { console.error("段資料重新查座標失敗：", error); }
+}
 export async function reloadLandSections(): Promise<void> {
   try { applyCustomSections(await storage.getLandSections()); }
   catch (error) { console.error("讀取段資料失敗：", error); }
@@ -1009,7 +1027,9 @@ export async function registerRoutes(
       if (dup && !v.data.retired) return res.status(409).json({ error: `${v.data.township}${v.data.name} 已經是段代碼 ${dup.code}` });
       const row = await storage.upsertLandSection(v.data);
       await reloadLandSections();
-      res.json(row);
+      // 新增或修改段之後，這個段還沒有座標的案件重新查一次（之前因為不認得這個段而查不到）
+      const retry = v.data.retired ? 0 : await relookupSections([v.data.name]);
+      res.json({ ...row, relookup: retry });
     } catch (error) {
       console.error("Error saving land section:", error);
       res.status(500).json({ error: "儲存失敗" });

@@ -56,11 +56,11 @@ export default function SectionsPage() {
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error || "儲存失敗");
-      return j as LandSection;
+      return j as LandSection & { relookup?: number };
     },
     onSuccess: (r) => {
       queryClient.invalidateQueries({ queryKey: ["/api/land-sections"] });
-      toast({ title: "段資料已儲存", description: `${r.code} ${r.township}${r.name}` });
+      toast({ title: "段資料已儲存", description: `${r.code} ${r.township}${r.name}${r.relookup ? `；${r.relookup} 件案件重新查座標中` : ""}` });
       setDraft(null);
     },
     onError: (e: Error) => setErr(e.message),

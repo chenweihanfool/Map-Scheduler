@@ -3,7 +3,7 @@ import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
 import { upgradeAgents, upgradeCaseTypeAliases, upgradeCourtFields, upgradeLeaveType, upgradeLeaveExternalId, upgradeCaseUpdatedAt, upgradeTimeFormat, upgradeAssistants, upgradePostponeFields, upgradeReceiveFields, upgradeSurveyorColor, upgradeWorkdayOverrides, upgradeTripClassType, upgradeLandSections, upgradeCaseHelpers } from "./schema-upgrade";
-import { reloadLandSections } from "./routes";
+import { reloadLandSections, relookupCustomSections } from "./routes";
 import { mergeConsecutiveLeaves } from "./leave-merge";
 
 const app = express();
@@ -85,6 +85,7 @@ app.use((req, res, next) => {
   await upgradeLandSections();
   await upgradeCaseHelpers();
   await reloadLandSections();
+  void relookupCustomSections();   // 手動新增的段：之前查不到座標的案件重新查
   // 一天一天登記的連續請假，啟動時先整理一次（之後每次存檔也會整理）
   await mergeConsecutiveLeaves().catch((error) => console.error("連續請假合併失敗：", error));
   await registerRoutes(httpServer, app);
