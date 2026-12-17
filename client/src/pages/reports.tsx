@@ -89,6 +89,13 @@ function countBy<T>(items: T[], key: (item: T) => string): Map<string, number> {
 }
 
 const surveyorOf = (c: SurveyCase) => c.surveyor?.trim() || UNASSIGNED;
+// 測量員統計：協辦的人也各算一件（主辦＋協辦，各自的工作量）
+const peopleOf = (c: SurveyCase) => [surveyorOf(c), ...helpersOf(c)];
+function countByMany<T>(items: T[], keys: (item: T) => string[]): Map<string, number> {
+  const map = new Map<string, number>();
+  items.forEach((item) => new Set(keys(item)).forEach((k) => map.set(k, (map.get(k) || 0) + 1)));
+  return map;
+}
 
 export default function ReportsPage() {
   const [, navigate] = useLocation();
@@ -130,7 +137,7 @@ export default function ReportsPage() {
     if (rangeInvalid) return [];
     return cases
       .filter((c) => c.surveyDate >= from && c.surveyDate <= to)
-      .filter((c) => surveyorFilter === "all" || surveyorOf(c) === surveyorFilter)
+      .filter((c) => surveyorFilter === "all" || peopleOf(c).includes(surveyorFilter))
       .filter((c) => caseTypeFilter === "all" || c.caseType === caseTypeFilter)
       .filter((c) => townshipFilter === "all" || getTownship(c.landParcel) === townshipFilter)
       .sort((a, b) =>
@@ -143,7 +150,7 @@ export default function ReportsPage() {
   // 測量員：清單內的人即使 0 件也列出（看得到工作量差異），篩選單一人時只列那位
   const surveyorKeys = useMemo(() => {
     if (surveyorFilter !== "all") return [surveyorFilter];
-    return orderedKeys(surveyorsList.map((s) => s.name), reportCases.map(surveyorOf));
+    return orderedKeys(surveyorsList.map((s) => s.name), reportCases.flatMap(peopleOf));
   }, [surveyorsList, reportCases, surveyorFilter]);
   const caseTypeKeys = useMemo(
     () => orderedKeys(caseTypesList.map((t) => t.name), reportCases.map((c) => c.caseType)).filter((k) => reportCases.some((c) => c.caseType === k)),
@@ -156,14 +163,20 @@ export default function ReportsPage() {
   const monthKeys = useMemo(() => Array.from({ length: 12 }, (_, i) => `${i + 1} 月`), []);
   const monthOf = (c: SurveyCase) => `${Number(c.surveyDate.slice(5, 7))} 月`;
 
-  const bySurveyor = useMemo(() => countBy(reportCases, surveyorOf), [reportCases]);
+  const bySurveyor = useMemo(() => countByMany(reportCases, peopleOf), [reportCases]);
+  // 有協辦時，各測量員件數加起來會比案件總數多（同一件算給每個人）：合計與佔比改用人次
+  const personTotal = useMemo(() => Array.from(bySurveyor.values()).reduce((a, b) => a + b, 0), [bySurveyor]);
+  const helperCount = useMemo(() => countByMany(reportCases, helpersOf), [reportCases]);
   const byCaseType = useMemo(() => countBy(reportCases, (c) => c.caseType), [reportCases]);
   const byTownship = useMemo(() => countBy(reportCases, (c) => getTownship(c.landParcel)), [reportCases]);
   const cross = (rk: (c: SurveyCase) => string, ck: (c: SurveyCase) => string) => countBy(reportCases, (c) => `${rk(c)}\u0000${ck(c)}`);
-  const surveyorByCaseType = useMemo(() => cross(surveyorOf, (c) => c.caseType), [reportCases]);
-  const surveyorByTownship = useMemo(() => cross(surveyorOf, (c) => getTownship(c.landParcel)), [reportCases]);
+  // 測量員 × 其他：協辦也各算一件
+  const crossPeople = (ck: (c: SurveyCase) => string, peopleFirst: boolean) =>
+    countByMany(reportCases, (c) => peopleOf(c).map((p) => (peopleFirst ? `${p}\u0000${ck(c)}` : `${ck(c)}\u0000${p}`)));
+  const surveyorByCaseType = useMemo(() => crossPeople((c) => c.caseType, true), [reportCases]);
+  const surveyorByTownship = useMemo(() => crossPeople((c) => getTownship(c.landParcel), true), [reportCases]);
   const monthByCaseType = useMemo(() => cross(monthOf, (c) => c.caseType), [reportCases]);
-  const monthBySurveyor = useMemo(() => cross(monthOf, surveyorOf), [reportCases]);
+  const monthBySurveyor = useMemo(() => crossPeople(monthOf, false), [reportCases]);
 
   const surveyorAttr = useMemo(() => {
     const m = new Map<string, string>();
@@ -199,7 +212,7 @@ export default function ReportsPage() {
         date: fmtCaseDate(c), time: (c.scheduledTime.match(/\d{1,2}:\d{2}/)?.[0] ?? c.scheduledTime),
         type: c.caseType, recvDate: c.receiveDate ? fmtDate(c.receiveDate) : "", recvWord: c.receiveWord ?? "",
         caseNo: c.caseNumber?.trim() || "（未收件）", section: p.section, lot: p.lot,
-        applicant: applicantText(c), surveyor: helpersOf(c).length ? `${surveyorOf(c)}＋${helpersOf(c).join("、")}` : surveyorOf(c), postponed: isPostponed(c),
+        applicant: applicantText(c), surveyor: surveyorOf(c), helpers: helpersOf(c), postponed: isPostponed(c),
       });
       subsOf(c).forEach((x, i) => {
         const q = splitParcel(x.landParcel);
@@ -224,8 +237,8 @@ export default function ReportsPage() {
       sections.bySurveyor && (
         <ReportSection key="s" title="依測量員統計">
           <SimpleCountTable headers={["測量員", "業務屬性", "件數", "佔比"]}
-            rows={surveyorKeys.map((k) => [k, surveyorAttr.get(k) || "—", bySurveyor.get(k) || 0, percent(bySurveyor.get(k) || 0, total)])}
-            totalRow={["合計", "", total, total ? "100%" : "—"]} />
+            rows={surveyorKeys.map((k) => [helperCount.get(k) ? `${k}（含協辦 ${helperCount.get(k)}）` : k, surveyorAttr.get(k) || "—", bySurveyor.get(k) || 0, percent(bySurveyor.get(k) || 0, personTotal)])}
+            totalRow={[personTotal > total ? "合計（人次）" : "合計", "", personTotal, personTotal ? "100%" : "—"]} />
         </ReportSection>
       ),
       sections.byCaseType && (
@@ -259,7 +272,7 @@ export default function ReportsPage() {
     for (let i = 0; i < crosses.length; i += 2) pages.push(<div className="space-y-6">{crosses.slice(i, i + 2)}</div>);
     return pages;
   }, [mode, total, reportCases, sections, surveyorKeys, caseTypeKeys, townshipKeys, monthKeys, bySurveyor, byCaseType, byTownship,
-      surveyorByCaseType, surveyorByTownship, monthByCaseType, monthBySurveyor, surveyorAttr]);
+      surveyorByCaseType, surveyorByTownship, monthByCaseType, monthBySurveyor, surveyorAttr, personTotal, helperCount]);
 
   const fileBase = mode === "year"
     ? `測量案件年度報表_${getDateStyle() === "roc" ? `${year - 1911}年` : `${year}`}`

@@ -13,7 +13,7 @@ const FOOT_H = 26;       // 每頁頁尾（製表時間、頁碼）
 export type DetailRow =
   | { kind: "month"; key: string; label: string; count: number }
   | { kind: "case"; key: string; no: number; c: SurveyCase; date: string; time: string; type: string; recvDate: string; recvWord: string;
-      caseNo: string; section: string; lot: string; applicant: string; surveyor: string; postponed: boolean }
+      caseNo: string; section: string; lot: string; applicant: string; surveyor: string; helpers: string[]; postponed: boolean }
   | { kind: "sub"; key: string; type: string; caseNo: string; section: string; lot: string };
 
 const COLS: { label: string; w?: number; cls?: string }[] = [
@@ -76,7 +76,14 @@ function DetailTr({ r }: { r: DetailRow }) {
       <td>{r.section}</td>
       <td>{r.lot}</td>
       <td>{r.applicant}</td>
-      <td className="whitespace-nowrap">{r.surveyor}</td>
+      <td className="whitespace-nowrap">
+        {r.surveyor}
+        {r.helpers.map((h) => (
+          <div key={h} className="text-[0.85em] text-muted-foreground leading-tight" data-testid={`report-helper-${r.c.id}`}>
+            <span className="inline-block px-[3px] mr-[2px] rounded border border-current leading-tight">協</span>{h}
+          </div>
+        ))}
+      </td>
     </tr>
   );
 }

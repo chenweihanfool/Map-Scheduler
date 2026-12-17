@@ -26,10 +26,18 @@ import { isPostponePending, involves, type SurveyCase, type Surveyor, type Syste
 import { useToast } from "@/hooks/use-toast";
 import { surveyorColorStyle } from "@/lib/surveyor-colors";
 
-const APP_VERSION = "v2.41.0";
+const APP_VERSION = "v2.41.1";
 const RELEASE_DATE = "2026-12-17";
 
 const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: "v2.41.1",
+    date: "2026-12-17",
+    items: [
+      "報表：協辦的人也各算一件（依測量員統計、各月份 × 測量員、測量員交叉表），名字旁標「含協辦 N」；有協辦時合計改為人次",
+      "報表：用測量員篩選時，自己協辦的案件也會列出；明細的測量員欄在主辦下方標「協 ○○」",
+    ],
+  },
   {
     version: "v2.41.0",
     date: "2026-12-17",
