@@ -26,10 +26,17 @@ import { isPostponePending, involves, type SurveyCase, type Surveyor, type Syste
 import { useToast } from "@/hooks/use-toast";
 import { surveyorColorStyle } from "@/lib/surveyor-colors";
 
-const APP_VERSION = "v2.41.1";
+const APP_VERSION = "v2.41.2";
 const RELEASE_DATE = "2026-12-17";
 
 const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: "v2.41.2",
+    date: "2026-12-17",
+    items: [
+      "段資料管理新增或修改段之後，地號裡有這個段、之前查不到座標的案件會自動重新查座標（例 大南窩段），查到後就能定位與導航",
+    ],
+  },
   {
     version: "v2.41.1",
     date: "2026-12-17",
