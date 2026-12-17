@@ -18,7 +18,7 @@ import { useCaseDays } from "@/lib/multiday";
 import { applicantText, caseLabel } from "@/lib/receive";
 import { queryClient } from "@/lib/queryClient";
 import { cn } from "@/lib/utils";
-import { isMultiDay, lastDateOf, occupiesHalf, isPostponed, isPostponePending, subsOf, type Agent, type Assistant, type AssistantLeave, type SurveyCase, type Surveyor, type SurveyorLeave } from "@shared/schema";
+import { isMultiDay, lastDateOf, involves, isHelperOf, helpersOf, peopleText, occupiesHalf, isPostponed, isPostponePending, subsOf, type Agent, type Assistant, type AssistantLeave, type SurveyCase, type Surveyor, type SurveyorLeave } from "@shared/schema";
 
 // 手機版：以「我的排程」為主的 App 式介面。新增、編輯等功能保留但放在次要位置
 const ME_KEY = "ms-me";
@@ -100,7 +100,7 @@ export default function MobileHome() {
   const itemsOn = (date: string, who: string): Item[] => {
     // 多日作業每個工作天都列出，接續的日子排最前面
     const t = (c: SurveyCase) => (c.surveyDate < date ? "00:00" : timeOf(c.scheduledTime));
-    const cs = cases.filter((c) => onDay(c, date) && (!who || c.surveyor === who))
+    const cs = cases.filter((c) => onDay(c, date) && (!who || involves(c, who)))   // 協辦的案件也列在協辦者的排程
       .sort((a, b) => t(a).localeCompare(t(b)));
     const ls = leaves.filter((l) => (!who || l.surveyorName === who) && l.startDatetime.slice(0, 10) <= date && l.endDatetime.slice(0, 10) >= date);
     const extra: Item[] = [];
@@ -132,7 +132,7 @@ export default function MobileHome() {
 
   const nextCase = upcoming.flatMap((d) => d.items).find((x) => x.kind === "case" && !isPostponed(x.c) && (x.c.surveyDate > today || (x.c.surveyDate === today && timeOf(x.c.scheduledTime) >= format(new Date(), "HH:mm")))) as { kind: "case"; c: SurveyCase } | undefined;
   const weekEnd = iso(addDays(startOfWeek(base, { weekStartsOn: 1 }), 6));
-  const countBetween = (a: string, b: string) => cases.filter((c) => (!who || c.surveyor === who) && !isPostponed(c) && c.surveyDate <= b && lastDateOf(c) >= a).length;   // 多日作業跨到這段期間也算
+  const countBetween = (a: string, b: string) => cases.filter((c) => (!who || involves(c, who)) && !isPostponed(c) && c.surveyDate <= b && lastDateOf(c) >= a).length;   // 多日作業跨到這段期間也算
 
   // 月曆：每天用小圓點表示件數，請假標紅
   const monthDays = useMemo(() => {
@@ -172,6 +172,11 @@ export default function MobileHome() {
             {pp && <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">{isPostponePending(c) ? "延期未排" : "已延期"}</span>}
             {subsOf(c).length > 0 && <span className="text-[11px] text-muted-foreground">連件 +{subsOf(c).length}</span>}
             {tag && <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300">{tag}</span>}
+            {who && isHelperOf(c, who) ? (
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full border border-dashed border-primary/60 text-primary" data-testid={`m-help-${c.id}`}>協辦・主辦 {c.surveyor}</span>
+            ) : helpersOf(c).length > 0 && (
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-primary/10 text-primary">協辦 {helpersOf(c).join("、")}</span>
+            )}
             {showWho && <span className="text-[11px] text-muted-foreground ml-auto">{c.surveyor}</span>}
           </div>
           <div className={cn("mt-1 font-medium leading-snug break-words", pp && "line-through")}>{c.landParcel}</div>
@@ -360,7 +365,7 @@ export default function MobileHome() {
             <div className="overflow-y-auto px-5 pb-6" style={{ paddingBottom: "calc(24px + env(safe-area-inset-bottom))" }}>
               <DrawerHeader className="px-0 text-left">
                 <DrawerTitle className="text-xl leading-snug">{detail.landParcel}</DrawerTitle>
-                <DrawerDescription>{dayLabel(detail.surveyDate, today)} {timeOf(detail.scheduledTime)}{isMultiDay(detail) ? ` 起・多日 ${fmtCaseDate(detail)}（${dayTag(detail).replace("多日 ", "共 ")}）` : ""}・{detail.caseType}・{detail.surveyor}</DrawerDescription>
+                <DrawerDescription>{dayLabel(detail.surveyDate, today)} {timeOf(detail.scheduledTime)}{isMultiDay(detail) ? ` 起・多日 ${fmtCaseDate(detail)}（${dayTag(detail).replace("多日 ", "共 ")}）` : ""}・{detail.caseType}・{peopleText(detail)}</DrawerDescription>
               </DrawerHeader>
               <dl className="grid grid-cols-[5rem_1fr] gap-y-2.5 text-sm">
                 <dt className="text-muted-foreground">案號</dt><dd>{caseLabel(detail)}{detail.receiveWord ? `（${detail.receiveWord}）` : ""}</dd>

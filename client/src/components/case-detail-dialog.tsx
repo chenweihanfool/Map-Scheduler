@@ -14,7 +14,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { isPostponed, isPostponePending, subsOf, type SurveyCase } from "@shared/schema";
+import { isPostponed, isPostponePending, subsOf, helpersOf, type SurveyCase } from "@shared/schema";
 import { caseLabel, applicantText } from "@/lib/receive";
 
 interface CaseDetailDialogProps {
@@ -223,7 +223,8 @@ export function CaseDetailDialog({ open, onOpenChange, caseData, onEdit, onPostp
               <User className="h-5 w-5 text-muted-foreground mt-0.5 flex-shrink-0" />
               <div>
                 <p className="text-sm font-medium">測量員</p>
-                <p className="text-sm text-muted-foreground">{caseData.surveyor}</p>
+                <p className="text-sm text-muted-foreground">{caseData.surveyor}{helpersOf(caseData).length > 0 && "（主辦）"}</p>
+                {helpersOf(caseData).length > 0 && <p className="text-sm text-muted-foreground" data-testid="detail-helpers">協辦：{helpersOf(caseData).join("、")}</p>}
               </div>
             </div>
 

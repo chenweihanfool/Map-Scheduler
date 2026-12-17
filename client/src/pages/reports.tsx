@@ -32,7 +32,7 @@ import {
 import { ThemeToggle } from "@/components/theme-toggle";
 import { UNKNOWN_TOWNSHIP, getTownship } from "@/lib/land-sections";
 import { TOWNSHIPS as LAND_TOWNSHIPS } from "@shared/land-sections";
-import { isPostponed, subsOf, type CaseTypeRecord, type SurveyCase, type Surveyor } from "@shared/schema";
+import { isPostponed, subsOf, helpersOf, type CaseTypeRecord, type SurveyCase, type Surveyor } from "@shared/schema";
 import { applicantText } from "@/lib/receive";
 
 const UNASSIGNED = "（未指派）";
@@ -199,7 +199,7 @@ export default function ReportsPage() {
         date: fmtCaseDate(c), time: (c.scheduledTime.match(/\d{1,2}:\d{2}/)?.[0] ?? c.scheduledTime),
         type: c.caseType, recvDate: c.receiveDate ? fmtDate(c.receiveDate) : "", recvWord: c.receiveWord ?? "",
         caseNo: c.caseNumber?.trim() || "（未收件）", section: p.section, lot: p.lot,
-        applicant: applicantText(c), surveyor: surveyorOf(c), postponed: isPostponed(c),
+        applicant: applicantText(c), surveyor: helpersOf(c).length ? `${surveyorOf(c)}＋${helpersOf(c).join("、")}` : surveyorOf(c), postponed: isPostponed(c),
       });
       subsOf(c).forEach((x, i) => {
         const q = splitParcel(x.landParcel);

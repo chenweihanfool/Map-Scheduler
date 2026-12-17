@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgSchema, text, varchar, timestamp, doublePrecision, integer, jsonb } from "drizzle-orm/pg-core";
+import { pgSchema, text, varchar, timestamp, doublePrecision, integer, jsonb, boolean } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -108,7 +108,8 @@ export const surveyCases = pgTable("survey_cases", {
   // 連件（比照測量案件排程）：子件只記自己的案號、類型、地段地號，其餘欄位與主件共用；排件量、積分算 1 件，座標只查主件
   subs: jsonb("subs").$type<SubCase[]>(),
   agent: text("agent"), // 代理人（選填）
-  surveyor: text("surveyor").notNull(), // 測量員
+  surveyor: text("surveyor").notNull(), // 測量員（主辦）
+  helpers: jsonb("helpers").$type<string[]>(), // v2.41.0 協辦測量員（名字）；同一件由多人前往時用，案件只有一筆
   surveyDate: text("survey_date").notNull(), // 日期 (YYYY-MM-DD format)
   endDate: text("end_date"), // 多日作業的最後一天（YYYY-MM-DD）；空白＝只有一天
   scheduledTime: text("scheduled_time").notNull(), // 排件時間
@@ -129,6 +130,15 @@ export const subCaseSchema = z.object({
 export type SubCase = z.infer<typeof subCaseSchema>;
 export const subsOf = (c: { subs?: SubCase[] | null }) => (c.subs ?? []).filter((x) => x && (x.caseNumber || x.landParcel));
 
+// ── 協辦：同一件由多人前往。案件只有一筆，主辦是 surveyor，協辦列在 helpers ──
+type HasPeople = { surveyor: string; helpers?: string[] | null };
+export const helpersOf = (c: HasPeople) => Array.from(new Set((c.helpers ?? []).map((x) => (x ?? "").trim()).filter((x) => x && x !== c.surveyor)));
+// 這位測量員有沒有參與這件（主辦或協辦）
+export const involves = (c: HasPeople, name: string) => c.surveyor === name || helpersOf(c).includes(name);
+export const isHelperOf = (c: HasPeople, name: string) => c.surveyor !== name && helpersOf(c).includes(name);
+// 主辦＋協辦，例「陳啟昌（協辦 林威帆）」
+export const peopleText = (c: HasPeople) => (helpersOf(c).length ? `${c.surveyor}（協辦 ${helpersOf(c).join("、")}）` : c.surveyor);
+
 export const insertSurveyCaseSchema = createInsertSchema(surveyCases).omit({
   id: true,
   createdAt: true,
@@ -137,6 +147,7 @@ export const insertSurveyCaseSchema = createInsertSchema(surveyCases).omit({
   coordinateSource: true,
 }).extend({
   subs: z.array(subCaseSchema).nullable().optional(),
+  helpers: z.array(z.string().trim().min(1)).max(10).nullable().optional(),
 });
 
 export const updateSurveyCaseSchema = insertSurveyCaseSchema.partial();
@@ -145,7 +156,7 @@ export const POSTPONED = "延期";
 // 延期前後的案件互相連動的欄位（日期、時間、延期狀態與理由各自獨立）
 export const POSTPONE_SYNC_FIELDS = [
   "receiveDate", "receiveWord", "caseNumber", "caseType", "landParcel", "owner", "courtDivision", "courtDocNo",
-  "agent", "surveyor", "notes", "subs",
+  "agent", "surveyor", "helpers", "notes", "subs",
 ] as const;
 // 與測量案件排程的延期理由清單保持一致
 export const POSTPONE_REASONS = ["當日下雨", "案情複雜需擴大檢測", "現場會勘時間過長", "當日障礙物未清除（現已清除）"] as const;
@@ -373,3 +384,20 @@ export const workdayOverrideSchema = z.object({
   label: z.string().max(30).nullable().optional(),
 });
 export type WorkdayOverride = typeof workdayOverrides.$inferSelect;
+
+// v2.41.0 段資料管理：手動新增或修改的地段（段代碼 4 碼）。程式內建的地段清單在 shared/land-sections.ts，
+// 這裡的資料以段代碼合併進去，同代碼以這裡為準（可用來改段名或標示停用）
+export const landSections = pgTable("land_sections", {
+  code: text("code").primaryKey(),
+  name: text("name").notNull(),       // 段名（含小段），例 苑裡坑段水柳坡小段
+  township: text("township").notNull(), // 鄉鎮
+  retired: boolean("retired").notNull().default(false),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+export const landSectionSchema = z.object({
+  code: z.string().trim().regex(/^\d{1,4}$/, "段代碼請輸入 4 位數字").transform((v) => v.padStart(4, "0")),
+  name: z.string().trim().min(1, "請輸入段名").max(30).transform((v) => v.replace(/\s+/g, "")),
+  township: z.string().trim().min(1, "請選擇鄉鎮").max(10),
+  retired: z.boolean().optional().default(false),
+});
+export type LandSectionRow = typeof landSections.$inferSelect;

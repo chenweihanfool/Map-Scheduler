@@ -22,7 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { LEAVE_TYPES, isMultiDay, isPostponed, isPostponePending, subsOf, type SurveyCase, type Surveyor, type SurveyorLeave } from "@shared/schema";
+import { LEAVE_TYPES, isMultiDay, isPostponed, isPostponePending, subsOf, helpersOf, involves, isHelperOf, type SurveyCase, type Surveyor, type SurveyorLeave } from "@shared/schema";
 import { useCaseDays } from "@/lib/multiday";
 import { LeaveForm, leaveStyle, leaveBarClass } from "@/components/leave-form";
 import { applicantText } from "@/lib/receive";
@@ -147,9 +147,10 @@ export function CalendarView({
 
   const filteredCases = useMemo(() => {
     return cases.filter((c) => {
-      const matchesSurveyor = !surveyorFilter || surveyorFilter === "all" || c.surveyor === surveyorFilter;
+      // 篩選某位測量員時，他協辦的案件也列出（畫在主辦底下，標「協」）
+      const matchesSurveyor = !surveyorFilter || surveyorFilter === "all" || involves(c, surveyorFilter);
       const matchesCaseType = !caseTypeFilter || caseTypeFilter === "all" || c.caseType === caseTypeFilter;
-      return matchesSurveyor && matchesCaseType && shown(c.surveyor);
+      return matchesSurveyor && matchesCaseType && (shown(c.surveyor) || helpersOf(c).some(shown));
     });
   }, [cases, surveyorFilter, caseTypeFilter, visOf]);
 
@@ -158,7 +159,7 @@ export function CalendarView({
     const map = new Map<string, number>();
     cases.forEach((c) => {
       if (isPostponed(c)) return;
-      if (surveyorFilter && surveyorFilter !== "all" && c.surveyor !== surveyorFilter) return;
+      if (surveyorFilter && surveyorFilter !== "all" && !involves(c, surveyorFilter)) return;
       if (caseTypeFilter && caseTypeFilter !== "all" && c.caseType !== caseTypeFilter) return;
       workDates(c).forEach((d) => map.set(d, (map.get(d) || 0) + 1));   // 多日作業每一天都算
     });
@@ -732,6 +733,7 @@ export function CaseChip({
   wrap,
   draggable,
   day,
+  asHelper,
 }: {
   surveyCase: SurveyCase;
   colorClass: string;
@@ -740,6 +742,7 @@ export function CaseChip({
   wrap?: boolean;   // 排班表：內容換行完整顯示，不截斷
   draggable?: boolean;   // 可拖到別的日期（或排班表的別的時段）改期
   day?: string;   // 畫在哪一天（多日作業標「第 2/3 天」）
+  asHelper?: boolean;   // 排班表協辦者那一列：虛線框、標「協辦・主辦是誰」，不能從這裡拖曳
 }) {
   const [tooltipStyle, setTooltipStyle] = useState<React.CSSProperties | null>(null);
   const { dayTag } = useCaseDays();
@@ -769,7 +772,7 @@ export function CaseChip({
         onClick={onClick}
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
-        draggable={draggable && !isPostponed(c)}
+        draggable={draggable && !asHelper && !isPostponed(c)}
         onDragStart={(e) => { setTooltipStyle(null); e.dataTransfer.setData(DRAG_TYPE, c.id); if (day) e.dataTransfer.setData(DRAG_DAY, day); e.dataTransfer.effectAllowed = "move"; }}
         className={cn(
           "w-full text-left text-xs px-1.5 py-0.5 rounded border hover-elevate",
@@ -778,14 +781,21 @@ export function CaseChip({
           dimmed && "opacity-40",
           isPostponed(c) && !isPostponePending(c) && "line-through opacity-50",
           isPostponePending(c) && "ring-1 ring-amber-500",
+          asHelper && "border-dashed opacity-80",
         )}
-        data-testid={`case-${c.id}`}
+        data-testid={asHelper ? `case-help-${c.id}` : `case-${c.id}`}
       >
+        {asHelper && <span className="font-semibold mr-1">協辦・{c.surveyor}</span>}
         {isPostponed(c) && <span className="no-underline font-semibold text-amber-700 dark:text-amber-400 mr-1">{isPostponePending(c) ? "延期未排" : "延期"}</span>}
         {tag && <span className="font-semibold text-violet-700 dark:text-violet-300 mr-1" data-testid={`multi-tag-${c.id}`}>{tag}</span>}
         {cont ? "" : `${c.scheduledTime} `}{c.caseType} {c.landParcel}
         {subsOf(c).length > 0 && <span className="font-semibold ml-0.5">＋{subsOf(c).length}</span>}
         {c.agent && <span className="opacity-70">・{c.agent}</span>}
+        {!asHelper && helpersOf(c).length > 0 && (
+          <span className="ml-1 inline-block rounded-full bg-white/70 dark:bg-black/30 px-1.5 font-semibold no-underline" title={`協辦：${helpersOf(c).join("、")}`} data-testid={`helpers-${c.id}`}>
+            協 {helpersOf(c).join("、")}
+          </span>
+        )}
       </button>
 
       {/* Fixed-position tooltip — renders above all UI elements */}
@@ -803,6 +813,10 @@ export function CaseChip({
             <div className="flex gap-3">
               <span className="shrink-0 w-12">類型</span>
               <span className="text-foreground">{c.caseType}</span>
+            </div>
+            <div className="flex gap-3">
+              <span className="shrink-0 w-12">測量員</span>
+              <span className="text-foreground">{c.surveyor}{helpersOf(c).length > 0 && <>（協辦 {helpersOf(c).join("、")}）</>}</span>
             </div>
             {subsOf(c).length > 0 && (
               <div className="flex gap-3">
@@ -882,13 +896,13 @@ function CompactDay({ cases, day, leaves, surveyors, colors, dimmed, onOpen, isD
   testId: string;
 }) {
   const names = surveyors.map((s) => s.name);
-  const who = Array.from(new Set([...cases.map((c) => c.surveyor), ...leaves.map((l) => l.surveyorName)]))
+  const who = Array.from(new Set([...cases.flatMap((c) => [c.surveyor, ...helpersOf(c)]), ...leaves.map((l) => l.surveyorName)]))
     .sort((a, b) => (names.indexOf(a) + 1 || 999) - (names.indexOf(b) + 1 || 999));
   if (!who.length) return null;
   return (
     <div className={cn("grid grid-cols-1 gap-x-2 content-start", twoCols && "2xl:grid-cols-2", dimmed && "opacity-40")} data-testid={testId}>
       {who.map((name) => {
-        const list = cases.filter((c) => c.surveyor === name).sort((a, b) => (a.scheduledTime || "").localeCompare(b.scheduledTime || ""));
+        const list = cases.filter((c) => involves(c, name)).sort((a, b) => (a.scheduledTime || "").localeCompare(b.scheduledTime || ""));
         const active = list.filter((c) => !isPostponed(c));
         const lv = leaves.filter((l) => l.surveyorName === name);
         return (
@@ -898,7 +912,7 @@ function CompactDay({ cases, day, leaves, surveyors, colors, dimmed, onOpen, isD
             onClick={onOpen}
             className={cn("w-full min-w-0 flex items-center gap-1 text-xs leading-[18px] rounded px-0.5 hover:bg-muted text-left", isDim?.(name) && "opacity-30")}
             title={[
-              ...list.map((c) => `${c.surveyDate < day ? "整天" : c.scheduledTime} ${c.caseType} ${c.landParcel}${isMultiDay(c) ? `（多日 ${fmtCaseDate(c)}）` : ""}${isPostponed(c) ? "（延期）" : ""}`),
+              ...list.map((c) => `${c.surveyDate < day ? "整天" : c.scheduledTime} ${c.caseType} ${c.landParcel}${isMultiDay(c) ? `（多日 ${fmtCaseDate(c)}）` : ""}${isPostponed(c) ? "（延期）" : ""}${isHelperOf(c, name) ? `（協辦，主辦 ${c.surveyor}）` : helpersOf(c).length ? `（協辦 ${helpersOf(c).join("、")}）` : ""}`),
               ...lv.map((l) => `${l.leaveType || "休假"} ${leavePeriod(l)}${l.reason ? `（${l.reason}）` : ""}`),
             ].join("\n")}
           >
@@ -911,8 +925,8 @@ function CompactDay({ cases, day, leaves, surveyors, colors, dimmed, onOpen, isD
             ))}
             <span className="ml-auto flex gap-0.5 shrink-0">
               {active.map((c) => (
-                <span key={c.id} className={cn("rounded border px-1 text-[10px] tabular-nums leading-4", colors[name])}>
-                  {c.surveyDate < day ? "整天" : (c.scheduledTime.match(/(\d{1,2}):(\d{2})/)?.[0] ?? c.scheduledTime).replace(/^0/, "")}{isMultiDay(c) && c.surveyDate === day ? "→" : ""}
+                <span key={c.id} className={cn("rounded border px-1 text-[10px] tabular-nums leading-4", colors[name], isHelperOf(c, name) && "border-dashed")}>
+                  {isHelperOf(c, name) && "協"}{c.surveyDate < day ? "整天" : (c.scheduledTime.match(/(\d{1,2}):(\d{2})/)?.[0] ?? c.scheduledTime).replace(/^0/, "")}{isMultiDay(c) && c.surveyDate === day ? "→" : ""}
                 </span>
               ))}
             </span>

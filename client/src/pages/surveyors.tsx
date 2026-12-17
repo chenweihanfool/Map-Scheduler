@@ -209,6 +209,9 @@ export default function SurveyorsPage() {
               </div>
             </div>
             <div className="flex items-center gap-2">
+              <Button variant="outline" onClick={() => navigate("/sections")} data-testid="button-goto-sections">
+                段資料管理
+              </Button>
               <Button onClick={handleAdd} data-testid="button-add-surveyor">
                 <Plus className="h-4 w-4 mr-1" />
                 新增測量員

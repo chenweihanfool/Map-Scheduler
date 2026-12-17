@@ -330,11 +330,18 @@ export default function SettingsPage() {
           <AgentsCard />
 
           <div className="flex justify-between gap-4">
-            <Link href="/surveyors">
-              <Button variant="outline" data-testid="button-manage-surveyors">
-                管理測量員
-              </Button>
-            </Link>
+            <div className="flex gap-2 flex-wrap">
+              <Link href="/surveyors">
+                <Button variant="outline" data-testid="button-manage-surveyors">
+                  管理測量員
+                </Button>
+              </Link>
+              <Link href="/sections">
+                <Button variant="outline" data-testid="button-manage-sections">
+                  段資料管理
+                </Button>
+              </Link>
+            </div>
             <Button 
               onClick={handleSave} 
               disabled={updateMutation.isPending}

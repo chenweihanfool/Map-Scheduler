@@ -22,14 +22,26 @@ import { PostponeDialog, ChangePostponeDateDialog, useCancelPostpone } from "@/c
 import { CaseMap } from "@/components/case-map";
 import { ChangelogTimeline, type ChangelogRelease } from "@/components/changelog-timeline";
 import { cn } from "@/lib/utils";
-import { isPostponePending, type SurveyCase, type Surveyor, type SystemSettings } from "@shared/schema";
+import { isPostponePending, involves, type SurveyCase, type Surveyor, type SystemSettings } from "@shared/schema";
 import { useToast } from "@/hooks/use-toast";
 import { surveyorColorStyle } from "@/lib/surveyor-colors";
 
-const APP_VERSION = "v2.40.1";
-const RELEASE_DATE = "2026-12-12";
+const APP_VERSION = "v2.41.0";
+const RELEASE_DATE = "2026-12-17";
 
 const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: "v2.41.0",
+    date: "2026-12-17",
+    items: [
+      "協辦：一件案件可以由多人前往。新增／編輯案件時，在測量員旁按「協辦」選其他測量員；案件只顯示一筆，標「協 ○○」，協辦的人在排班表、手機「我的」也看得到（虛線框、標「協辦・主辦 ○○」）",
+      "協辦的人請假、出差時也會檢查衝突；請假衝突是協辦的案件時，可以一鍵「移出協辦」，不會動到主辦的案件",
+      "排班表把案件拖到協辦那一列時，兩人對調主辦與協辦，不會有人從案件消失",
+      "以前用文字記的協辦（例「與陳啟昌同案」「協辦：○○」）自動轉成協辦；12/24 苑裡坑段水柳坡小段 235-1 等四筆，林威帆那筆重複登記併進陳啟昌的案件、改成協辦",
+      "新增「段資料管理」（測量員管理旁）：可以手動新增段代碼與段名，或修改、停用既有的段，地段選單與座標查詢立即更新",
+      "搜尋可以用協辦的名字找到案件；報表、地圖、案件明細都會列出協辦",
+    ],
+  },
   {
     version: "v2.40.1",
     date: "2026-12-12",
@@ -587,7 +599,7 @@ export default function Home() {
 
   const filteredCases = useMemo(() => {
     return cases.filter((c) => {
-      const matchesSurveyor = !surveyorFilter || surveyorFilter === "all" || c.surveyor === surveyorFilter;
+      const matchesSurveyor = !surveyorFilter || surveyorFilter === "all" || involves(c, surveyorFilter);   // 協辦的也算
       const matchesCaseType = !caseTypeFilter || caseTypeFilter === "all" || c.caseType === caseTypeFilter;
       return matchesSurveyor && matchesCaseType;
     });

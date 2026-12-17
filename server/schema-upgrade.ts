@@ -246,3 +246,59 @@ export async function upgradeTripClassType(): Promise<void> {
     console.error("出差／上課類型合併失敗：", error);
   }
 }
+
+// v2.41.0 段資料管理：手動地段資料表（不存在才建立）
+export async function upgradeLandSections(): Promise<void> {
+  try {
+    await pool.query(`CREATE TABLE IF NOT EXISTS mapscheduler.land_sections (
+      code text PRIMARY KEY, name text NOT NULL, township text NOT NULL,
+      retired boolean NOT NULL DEFAULT false, created_at timestamp DEFAULT now())`);
+  } catch (error) {
+    console.error("段資料資料表建立失敗：", error);
+  }
+}
+
+// v2.41.0 協辦：新增 helpers 欄位。第一次新增時，把以前用文字記的協辦轉成協辦欄位（只做一次）：
+//   1. 申請人或備註寫「與○○同案／併同／一起／協辦」，而○○當天同一地號另有一筆 → 那筆是重複登記的，刪掉，改成○○那筆的協辦
+//   2. 找不到○○那筆 → ○○記為這筆的協辦（文字保留）
+//   3. 備註寫「協辦○○」→ ○○記為協辦
+export async function upgradeCaseHelpers(): Promise<void> {
+  try {
+    const { rows: has } = await pool.query(
+      "SELECT 1 FROM information_schema.columns WHERE table_schema = 'mapscheduler' AND table_name = 'survey_cases' AND column_name = 'helpers'",
+    );
+    if (has.length) return;
+    await pool.query("ALTER TABLE mapscheduler.survey_cases ADD COLUMN IF NOT EXISTS helpers jsonb");
+    const { rows: people } = await pool.query("SELECT name FROM mapscheduler.surveyors");
+    const names: string[] = people.map((p: { name: string }) => p.name);
+    if (!names.length) return;
+    const alt = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+    const withRe = new RegExp(`與(${alt})(?:同案|併同|一起|共同|協辦)`), helpRe = new RegExp(`協辦[：:\\s]*(${alt})`);
+    const { rows: cases } = await pool.query(
+      "SELECT id, surveyor, survey_date, land_parcel, case_number, owner, notes, helpers FROM mapscheduler.survey_cases WHERE status IS DISTINCT FROM '延期' OR status IS NULL",
+    );
+    const add = new Map<string, Set<string>>(), del = new Set<string>(), log: string[] = [];
+    const addHelper = (id: string, name: string) => { if (!add.has(id)) add.set(id, new Set()); add.get(id)!.add(name); };
+    for (const c of cases) {
+      const text = `${c.owner ?? ""} ${c.notes ?? ""}`;
+      const m = text.match(withRe), h = text.match(helpRe);
+      const other = m?.[1] ?? h?.[1];
+      if (!other || other === c.surveyor || del.has(c.id)) continue;
+      const twin = m && cases.find((x: any) => x.id !== c.id && !del.has(x.id) && x.surveyor === other && x.survey_date === c.survey_date && x.land_parcel === c.land_parcel);
+      if (twin) {
+        del.add(c.id); addHelper(twin.id, c.surveyor);
+        log.push(`${c.survey_date} ${c.land_parcel}：刪除 ${c.surveyor} 的重複登記，改為 ${other} 主辦、${c.surveyor} 協辦`);
+      } else {
+        addHelper(c.id, other);
+        log.push(`${c.survey_date} ${c.land_parcel}：${c.surveyor} 主辦、${other} 協辦`);
+      }
+    }
+    for (const [id, set] of Array.from(add)) {
+      await pool.query("UPDATE mapscheduler.survey_cases SET helpers = $2::jsonb, updated_at = now() WHERE id = $1", [id, JSON.stringify(Array.from(set))]);
+    }
+    for (const id of Array.from(del)) await pool.query("DELETE FROM mapscheduler.survey_cases WHERE id = $1", [id]);
+    console.log(`[schema] 協辦欄位已新增${log.length ? `，從文字轉換 ${log.length} 筆：\n  ${log.join("\n  ")}` : ""}`);
+  } catch (error) {
+    console.error("協辦欄位升級失敗：", error);
+  }
+}

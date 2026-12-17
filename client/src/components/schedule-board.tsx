@@ -16,7 +16,7 @@ import { SurveyorVisibilityMenu } from "@/components/surveyor-visibility-menu";
 import { surveyorColorStyle } from "@/lib/surveyor-colors";
 import { fmtDate } from "@/lib/date-style";
 import { hourOf } from "@/lib/recommend-date";
-import { isPostponed, occupiesHalf, type SurveyCase, type Surveyor, type SurveyorLeave } from "@shared/schema";
+import { isPostponed, occupiesHalf, helpersOf, isHelperOf, type SurveyCase, type Surveyor, type SurveyorLeave } from "@shared/schema";
 
 interface ScheduleBoardProps {
   cases: SurveyCase[];               // 已依測量員／類型篩選
@@ -100,8 +100,11 @@ export function ScheduleBoard({ cases, surveyorFilter, dimPastCases, onCaseClick
         if (!inRange.has(d)) return;
         HALVES.forEach((h) => {
           if (!occupiesHalf(c, d, h.key)) return;
-          const k = `${c.surveyor}|${d}|${h.key}`;
-          m.set(k, [...(m.get(k) || []), c]);
+          // 協辦的人那一列也放（那個時段他也有事）
+          for (const who of [c.surveyor, ...helpersOf(c)]) {
+            const k = `${who}|${d}|${h.key}`;
+            m.set(k, [...(m.get(k) || []), c]);
+          }
         });
       });
     });
@@ -113,8 +116,9 @@ export function ScheduleBoard({ cases, surveyorFilter, dimPastCases, onCaseClick
     leaves.filter((l) => l.surveyorName === surveyor && l.startDatetime < `${date} ${h.to}` && l.endDatetime > `${date} ${h.from}`);
 
   const today = useToday();
+  // 當天件數：協辦的同一件只算一次
   const countOf = (date: string, half: Half) =>
-    rows.reduce((n, { s }) => n + (slots.get(`${s.name}|${date}|${half}`) || []).filter((c) => !isPostponed(c)).length, 0);
+    new Set(rows.flatMap(({ s }) => (slots.get(`${s.name}|${date}|${half}`) || []).filter((c) => !isPostponed(c)).map((c) => c.id))).size;
   // 這段期間的件數：多日作業佔好幾格，只算一件
   const rangeCount = (name: string) =>
     new Set(keys.flatMap((k) => HALVES.flatMap((h) => (slots.get(`${name}|${k}|${h.key}`) || []).filter((c) => !isPostponed(c)).map((c) => c.id)))).size;
@@ -245,7 +249,7 @@ export function ScheduleBoard({ cases, surveyorFilter, dimPastCases, onCaseClick
                         </div>
                       ))}
                       {list.map((c) => (
-                        <CaseChip key={c.id} surveyCase={c} colorClass={color.chip} dimmed={!!dimPastCases && past} onClick={() => onCaseClick(c)} wrap draggable day={k} />
+                        <CaseChip key={c.id} surveyCase={c} colorClass={color.chip} dimmed={!!dimPastCases && past} onClick={() => onCaseClick(c)} wrap draggable day={k} asHelper={isHelperOf(c, s.name)} />
                       ))}
                       {free && !past && (
                         <button

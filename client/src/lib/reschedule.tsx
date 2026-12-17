@@ -17,7 +17,7 @@ import { fmtDate } from "@/lib/date-style";
 import { hourOf } from "@/lib/recommend-date";
 import { useNonWorkdayGuard } from "@/components/nonworkday-alert";
 import { patchCase, StaleError, useUndoToast } from "@/lib/undo";
-import { addDaysIso, daysBetween, isMultiDay, isPostponed, lastDateOf, type SurveyCase } from "@shared/schema";
+import { addDaysIso, daysBetween, isMultiDay, isPostponed, lastDateOf, involves, helpersOf, type SurveyCase } from "@shared/schema";
 import { casesOverlap } from "@/lib/multiday";
 
 export type MoveTarget = { date: string; time?: string; surveyor?: string };
@@ -32,7 +32,7 @@ export function useReschedule() {
   const [clash, setClash] = useState<{ c: SurveyCase; to: Required<MoveTarget>; other: SurveyCase; run: () => void } | null>(null);
 
   const doMove = async (c: SurveyCase, to: Required<MoveTarget>, quiet?: boolean) => {
-    const before = { surveyDate: c.surveyDate, endDate: c.endDate ?? null, scheduledTime: c.scheduledTime, surveyor: c.surveyor };
+    const before = { surveyDate: c.surveyDate, endDate: c.endDate ?? null, scheduledTime: c.scheduledTime, surveyor: c.surveyor, helpers: c.helpers ?? null };   // 協辦一起還原（拖到協辦那一列會換主辦）
     try {
       const updated = await patchCase(c.id, { surveyDate: to.date, scheduledTime: to.time, surveyor: to.surveyor }, c.updatedAt);
       await queryClient.invalidateQueries({ queryKey: ["/api/cases"] });
@@ -62,7 +62,9 @@ export function useReschedule() {
     const run = () => { doMove(c, to, opts.quiet).then((u) => opts.onDone?.(u)); };
     // 多日作業整段平移（伺服器也會平移最後一天），整段期間任何半天撞到都提醒
     const moved = { surveyDate: to.date, endDate: isMultiDay(c) ? addDaysIso(lastDateOf(c), daysBetween(c.surveyDate, to.date)) : null, scheduledTime: to.time };
-    const other = cases.find((x) => x.id !== c.id && !isPostponed(x) && x.surveyor === to.surveyor && casesOverlap(moved, x));
+    // 主辦與協辦在新時段都不能已有案件
+    const who = [to.surveyor, ...helpersOf(c).filter((h) => h !== to.surveyor)];
+    const other = cases.find((x) => x.id !== c.id && !isPostponed(x) && who.some((w) => involves(x, w)) && casesOverlap(moved, x));
     const check = () => (other ? setClash({ c, to, other, run }) : run());
     guard(to.date, check);
   };

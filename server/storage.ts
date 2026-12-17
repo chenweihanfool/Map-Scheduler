@@ -15,6 +15,8 @@ import {
   POSTPONE_SYNC_FIELDS,
   isPostponed,
   workdayOverrides,
+  landSections,
+  type LandSectionRow,
   type WorkdayOverride,
 } from "@shared/schema";
 import { db } from "./db";
@@ -90,6 +92,9 @@ export interface IStorage {
   getWorkdayOverrides(): Promise<WorkdayOverride[]>;
   setWorkdayOverride(date: string, kind: string, label: string | null): Promise<WorkdayOverride>;
   deleteWorkdayOverride(date: string): Promise<boolean>;
+  getLandSections(): Promise<LandSectionRow[]>;
+  upsertLandSection(row: { code: string; name: string; township: string; retired: boolean }): Promise<LandSectionRow>;
+  deleteLandSection(code: string): Promise<boolean>;
   getAllAgents(): Promise<Agent[]>;
   createAgent(data: InsertAgent): Promise<Agent>;
   updateAgent(id: string, data: Partial<InsertAgent>): Promise<Agent | undefined>;
@@ -128,6 +133,7 @@ export class DatabaseStorage implements IStorage {
           ilike(surveyCases.courtDivision, searchPattern),
           ilike(surveyCases.courtDocNo, searchPattern),
           sql`${surveyCases.subs}::text ilike ${searchPattern}`,
+          sql`${surveyCases.helpers}::text ilike ${searchPattern}`,
           ilike(surveyCases.agent, searchPattern),
           ilike(surveyCases.surveyor, searchPattern)
         )
@@ -550,6 +556,21 @@ export class DatabaseStorage implements IStorage {
     const [row] = await db.insert(workdayOverrides).values({ date, kind, label })
       .onConflictDoUpdate({ target: workdayOverrides.date, set: { kind, label } }).returning();
     return row;
+  }
+
+  async getLandSections(): Promise<LandSectionRow[]> {
+    return db.select().from(landSections).orderBy(asc(landSections.code));
+  }
+
+  async upsertLandSection(row: { code: string; name: string; township: string; retired: boolean }): Promise<LandSectionRow> {
+    const [r] = await db.insert(landSections).values(row)
+      .onConflictDoUpdate({ target: landSections.code, set: { name: row.name, township: row.township, retired: row.retired } }).returning();
+    return r;
+  }
+
+  async deleteLandSection(code: string): Promise<boolean> {
+    const result = await db.delete(landSections).where(eq(landSections.code, code)).returning();
+    return result.length > 0;
   }
 
   async deleteWorkdayOverride(date: string): Promise<boolean> {

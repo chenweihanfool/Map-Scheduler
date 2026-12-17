@@ -1,5 +1,5 @@
 import { addDays, format } from "date-fns";
-import { isPostponed, occupiesHalf, type SurveyCase, type SurveyorLeave } from "@shared/schema";
+import { isPostponed, occupiesHalf, involves, type SurveyCase, type SurveyorLeave } from "@shared/schema";
 
 export type SlotRecommendation = { date: string; time: string; afternoon: boolean; daysAhead: number };
 
@@ -33,7 +33,7 @@ export function recommendSlot(opts: {
 }): SlotRecommendation | null {
   const { surveyor, cases, leaves, isWorkday, today = new Date(), excludeId, after } = opts;
   if (!surveyor) return null;
-  const mine = cases.filter((c) => c.surveyor === surveyor && !isPostponed(c) && c.id !== excludeId);
+  const mine = cases.filter((c) => involves(c, surveyor) && !isPostponed(c) && c.id !== excludeId);   // 協辦的時段也不算空檔
   for (let i = 1; i <= 730; i++) {
     const date = format(addDays(today, i), "yyyy-MM-dd");
     if ((after && date <= after) || !isWorkday(date)) continue;

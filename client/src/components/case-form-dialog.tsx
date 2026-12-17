@@ -10,7 +10,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { CalendarClock, CalendarIcon, CalendarRange, CalendarOff, Loader2, MapPin, Plus, Scissors, Sparkles, Trash2, X } from "lucide-react";
+import { CalendarClock, CalendarIcon, CalendarRange, CalendarOff, Loader2, MapPin, Plus, Scissors, Sparkles, Trash2, UsersRound, X } from "lucide-react";
 import { LeaveForm } from "@/components/leave-form";
 import { useWorkdays } from "@/hooks/use-workdays";
 import { useNonWorkdayGuard } from "@/components/nonworkday-alert";
@@ -51,7 +51,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { cn } from "@/lib/utils";
-import { CASE_TYPES, type SurveyCase, type Surveyor, type SystemSettings, type SurveyorLeave, type CaseTypeRecord, type Agent, RECEIVE_WORDS, COURT_NAMES, isCourtCase, isPostponed, isPostponePending, subsOf, isMultiDay, addDaysIso, daysBetween, coversDate, lastDateOf, MAX_CASE_DAYS } from "@shared/schema";
+import { CASE_TYPES, type SurveyCase, type Surveyor, type SystemSettings, type SurveyorLeave, type CaseTypeRecord, type Agent, RECEIVE_WORDS, COURT_NAMES, isCourtCase, isPostponed, isPostponePending, subsOf, helpersOf, involves, isMultiDay, addDaysIso, daysBetween, coversDate, lastDateOf, MAX_CASE_DAYS } from "@shared/schema";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AlertTriangle, Star, Info } from "lucide-react";
@@ -202,6 +202,10 @@ export function CaseFormDialog({ open, onOpenChange, editCase, defaultDate, defa
       caseType: type, section, lotNumber: "",
     }))]);
   };
+  // 協辦：同一件由多人前往時，另外勾選協辦的測量員（案件只有一筆，主辦是上面的測量員）
+  const [helpers, setHelpers] = useState<string[]>([]);
+  const [helperPick, setHelperPick] = useState(false);
+  const helpersPayload = () => { const h = helpers.filter((x) => x && x !== form.getValues("surveyor")); return h.length ? h : null; };
   const subsPayload = () => subRows
     .map((r) => ({ caseNumber: r.caseNumber.trim(), caseType: r.caseType, landParcel: `${r.section.trim()}${r.lotNumber.trim()}` }))
     .filter((r) => r.caseNumber || r.landParcel);
@@ -369,12 +373,22 @@ export function CaseFormDialog({ open, onOpenChange, editCase, defaultDate, defa
       (rangeMulti || isMultiDay(c)
         ? casesOverlap(formRange, c)   // 有多日作業時：同一個半天就算重疊
         : c.surveyDate === watchedSurveyDate && c.scheduledTime === watchedScheduledTime) &&
-      c.surveyor === watchedSurveyor &&
+      involves(c, watchedSurveyor) &&   // 主辦或協辦都算
       !isPostponed(c) &&
       (!isEditing || c.id !== editCase?.id)
     ).length > 0);
 
   const hasValidationWarnings = isSurveyorOnLeave || isTimeSlotFull;
+  // 協辦的人請假或同時段已有案件：只提醒，不擋存檔
+  const helperIssues = !watchedSurveyDate ? [] : helpers.filter((h) => h !== watchedSurveyor).flatMap((h) => {
+    const out: string[] = [];
+    const leave = allLeaves.some((l) => l.surveyorName === h && l.startDatetime <= `${lastDateOf(formRange)} ${rangeMulti ? "23:59" : watchedScheduledTime || "23:59"}` && l.endDatetime >= `${watchedSurveyDate} ${rangeMulti ? "00:00" : watchedScheduledTime || "00:00"}`);
+    if (leave) out.push(`協辦 ${h} ${rangeMulti ? "這段期間" : "這個時間"}請假`);
+    const busy = allCases.find((c) => involves(c, h) && !isPostponed(c) && (!isEditing || c.id !== editCase?.id) &&
+      (rangeMulti || isMultiDay(c) ? casesOverlap(formRange, c) : c.surveyDate === watchedSurveyDate && c.scheduledTime === watchedScheduledTime));
+    if (busy) out.push(`協辦 ${h} ${rangeMulti ? "這段期間" : "這個時段"}已有「${busy.caseType} ${busy.landParcel}」`);
+    return out;
+  });
 
   const { data: suggestedData, refetch: refetchSuggested } = useQuery<{ surveyor: Surveyor | null; mode: string }>({
     queryKey: ["/api/surveyors/next/suggested", watchedSurveyDate],
@@ -435,6 +449,8 @@ export function CaseFormDialog({ open, onOpenChange, editCase, defaultDate, defa
       }
       
       setMultiDay(!!editCase && isMultiDay(editCase));
+      setHelpers(editCase ? helpersOf(editCase) : []);
+      setHelperPick(false);
       setSubRows(subsOf(editCase ?? {}).map((x) => {
         const p = parseLandParcel(x.landParcel);
         return { caseNumber: x.caseNumber, caseType: x.caseType, section: p.section, lotNumber: p.lotNumber };
@@ -488,7 +504,7 @@ export function CaseFormDialog({ open, onOpenChange, editCase, defaultDate, defa
     mutationFn: async (data: FormValues) => {
       const { section, lotNumber, ...rest } = withCourtFields(data, multiDay);
       const landParcel = `${section}${lotNumber}`;
-      const response = await apiRequest("POST", "/api/cases", { ...rest, landParcel, subs: subsPayload() });
+      const response = await apiRequest("POST", "/api/cases", { ...rest, landParcel, subs: subsPayload(), helpers: helpersPayload() });
       const result = await response.json();
       
       const selectedSurveyor = surveyorsList.find(s => s.name === data.surveyor);
@@ -543,7 +559,7 @@ export function CaseFormDialog({ open, onOpenChange, editCase, defaultDate, defa
       const { section, lotNumber, ...rest } = withCourtFields(data, multiDay);
       const landParcel = `${section}${lotNumber}`;
       // 帶上開啟時的最後修改時間；若別人在這段期間改過，會丟出 StaleError 讓使用者選擇
-      return patchCase(editCase!.id, { ...rest, landParcel, subs: subsPayload() }, overwrite.current ? null : editCase?.updatedAt);
+      return patchCase(editCase!.id, { ...rest, landParcel, subs: subsPayload(), helpers: helpersPayload() }, overwrite.current ? null : editCase?.updatedAt);
     },
     onSuccess: () => {
       setStale(null);
@@ -987,7 +1003,19 @@ export function CaseFormDialog({ open, onOpenChange, editCase, defaultDate, defa
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel className="flex items-center gap-2">
-                      測量員 <span className="text-destructive">*</span>
+                      {helpers.length ? "主辦" : "測量員"} <span className="text-destructive">*</span>
+                      <Button
+                        type="button"
+                        variant={helpers.length || helperPick ? "default" : "outline"}
+                        size="sm"
+                        className="h-6 px-2 text-xs ml-auto order-last"
+                        aria-pressed={helperPick}
+                        title="同一件要由多人前往時，加上協辦的測量員（案件只會有一筆）"
+                        onClick={() => setHelperPick((v) => !v)}
+                        data-testid="button-helpers"
+                      >
+                        <UsersRound className="h-3 w-3 mr-1" />協辦{helpers.length ? ` ${helpers.length}` : ""}
+                      </Button>
                       {!isEditing && hasSmartRecommendations && (
                         <Badge variant="outline" className="text-xs font-normal text-amber-700 border-amber-300 dark:text-amber-400 dark:border-amber-700">
                           <Star className="h-3 w-3 mr-1 fill-amber-500 text-amber-500" />
@@ -1029,6 +1057,31 @@ export function CaseFormDialog({ open, onOpenChange, editCase, defaultDate, defa
                         })}
                       </SelectContent>
                     </Select>
+                    {(helperPick || helpers.length > 0) && (
+                      <div className="rounded-md border border-dashed p-2 space-y-1.5" data-testid="helpers-panel">
+                        <div className="text-xs text-muted-foreground">{helperPick ? "點選協辦的測量員（可多選），月曆上會一起顯示在這件" : "協辦："}</div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(helperPick ? surveyorsList.map((s) => s.name).filter((n) => n !== field.value) : helpers).map((n) => {
+                            const on = helpers.includes(n);
+                            return (
+                              <button
+                                key={n}
+                                type="button"
+                                onClick={() => setHelpers((h) => (on ? h.filter((x) => x !== n) : [...h, n]))}
+                                className={cn("h-7 px-2.5 rounded-full border text-xs inline-flex items-center gap-1 transition-colors", on ? "bg-primary text-primary-foreground border-primary" : "bg-background hover:bg-muted")}
+                                aria-pressed={on}
+                                data-testid={`helper-${n}`}
+                              >
+                                {n}{on && <X className="h-3 w-3" />}
+                              </button>
+                            );
+                          })}
+                          {helperPick && helpers.length > 0 && (
+                            <button type="button" onClick={() => setHelperPick(false)} className="h-7 px-2.5 text-xs text-primary">完成</button>
+                          )}
+                        </div>
+                      </div>
+                    )}
                     {!isEditing && hasSmartRecommendations && (
                       <p className="text-xs text-muted-foreground">
                         依據地段歷史自動推薦，可手動變更
@@ -1188,6 +1241,16 @@ export function CaseFormDialog({ open, onOpenChange, editCase, defaultDate, defa
                   {isTimeSlotFull && (
                     <p>{rangeMulti ? "該測量員在這段期間已有其他案件" : `該測量員在此時段 (${watchedScheduledTime}) 已有案件`}，請選擇其他時段或測量員</p>
                   )}
+                </AlertDescription>
+              </Alert>
+            )}
+
+            {helperIssues.length > 0 && (
+              <Alert className="border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200" data-testid="helper-warn">
+                <AlertTriangle className="h-4 w-4 !text-amber-600" />
+                <AlertDescription className="space-y-1">
+                  {helperIssues.map((t) => <p key={t}>{t}</p>)}
+                  <p className="text-xs opacity-80">仍可儲存，請確認協辦的人能到場。</p>
                 </AlertDescription>
               </Alert>
             )}

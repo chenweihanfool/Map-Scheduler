@@ -45,7 +45,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { caseLabel, receiveSummary } from "@/lib/receive";
-import { isPostponed, isPostponePending, subsOf, type SurveyCase } from "@shared/schema";
+import { isPostponed, isPostponePending, subsOf, helpersOf, type SurveyCase } from "@shared/schema";
 
 interface CasesTableProps {
   cases: SurveyCase[];
@@ -290,6 +290,7 @@ export function CasesTable({ cases, isLoading, onEdit, dimPastCases }: CasesTabl
                 </TableCell>
                 <TableCell data-testid={`text-surveyor-${surveyCase.id}`}>
                   {surveyCase.surveyor}
+                  {helpersOf(surveyCase).length > 0 && <div className="text-xs text-muted-foreground">協辦 {helpersOf(surveyCase).join("、")}</div>}
                 </TableCell>
                 <TableCell data-testid={`text-date-${surveyCase.id}`}>
                   {surveyCase.surveyDate ? fmtCaseDate(surveyCase) : "-"}

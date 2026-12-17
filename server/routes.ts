@@ -5,6 +5,13 @@ import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { mergeAfterSave } from "./leave-merge";
+import { BUILTIN_LAND_SECTIONS, LAND_SECTIONS, applyCustomSections } from "@shared/land-sections";
+
+// 段資料管理：把資料庫的手動地段合併進共用清單（啟動時與每次修改後）
+export async function reloadLandSections(): Promise<void> {
+  try { applyCustomSections(await storage.getLandSections()); }
+  catch (error) { console.error("讀取段資料失敗：", error); }
+}
 import {
   insertSurveyCaseSchema,
   updateSurveyCaseSchema,
@@ -15,6 +22,7 @@ import {
   insertCaseTypeSchema,
   CASE_TYPES,
   leaveTypeField,
+  landSectionSchema,
   type CoordinateStatus,
   type SurveyCase,
   insertAssistantSchema, updateAssistantSchema, insertAssistantLeaveSchema,
@@ -22,6 +30,8 @@ import {
   updateAgentSchema,
   postponeSchema,
   isPostponed,
+  involves,
+  helpersOf,
   workdayOverrideSchema,
   fixEndDate,
   lastDateOf,
@@ -231,6 +241,8 @@ export async function registerRoutes(
       }
 
       fixEndDate(null, validationResult.data);   // 多日作業：最後一天不晚於第一天就當單日
+      // 協辦：去掉重複與主辦本人，沒有就存空白
+      if (validationResult.data.helpers) { const h = helpersOf(validationResult.data); validationResult.data.helpers = h.length ? h : null; }
       // Try to get coordinates, but allow case creation even without coordinates
       const landParcel = validationResult.data.landParcel;
       const coordinates = await lookupCoordinates(landParcel);
@@ -287,6 +299,16 @@ export async function registerRoutes(
       if (validationResult.data.scheduledTime) validationResult.data.scheduledTime = normalizeTime(validationResult.data.scheduledTime) ?? validationResult.data.scheduledTime;
       // 多日作業：只改第一天（拖曳改期、改日期）時最後一天跟著平移，天數不變
       if (validationResult.data.surveyDate || validationResult.data.endDate !== undefined) fixEndDate(await storage.getCase(req.params.id), validationResult.data);
+      // 協辦：改了協辦或主辦時，去掉重複與主辦本人（主辦換成原本的協辦時，自動從協辦移除）
+      if (validationResult.data.helpers !== undefined || validationResult.data.surveyor) {
+        const cur = await storage.getCase(req.params.id);
+        // 拖到協辦那一列（只改主辦、沒帶協辦）：兩人對調，原主辦改當協辦，不會從案件消失
+        if (validationResult.data.helpers === undefined && cur && validationResult.data.surveyor && validationResult.data.surveyor !== cur.surveyor && helpersOf(cur).includes(validationResult.data.surveyor)) {
+          validationResult.data.helpers = [...helpersOf(cur), cur.surveyor];
+        }
+        const h = helpersOf({ surveyor: validationResult.data.surveyor ?? cur?.surveyor ?? "", helpers: validationResult.data.helpers !== undefined ? validationResult.data.helpers : cur?.helpers });
+        validationResult.data.helpers = h.length ? h : null;
+      }
       const surveyCase = await storage.updateCase(req.params.id, validationResult.data);
       if (!surveyCase) {
         return res.status(404).json({ error: "Case not found" });
@@ -559,7 +581,7 @@ export async function registerRoutes(
   const findLeaveConflicts = async (surveyorName: string, startDatetime: string, endDatetime: string) => {
     const allCases = await storage.getAllCases();
     return allCases.filter(c => {
-      if (c.surveyor !== surveyorName || isPostponed(c)) return false;   // 延期的原案件不算衝突
+      if (!involves(c, surveyorName) || isPostponed(c)) return false;   // 延期的原案件不算衝突；協辦的案件也算
       const caseDateTime = `${c.surveyDate} ${c.scheduledTime}`;
       // 多日作業：第一天的排件時間到最後一天下班前，和請假期間有重疊就算
       const caseEnd = isMultiDay(c) ? `${lastDateOf(c)} 17:00` : caseDateTime;
@@ -965,6 +987,43 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Error deleting workday override:", error);
       res.status(500).json({ error: "Failed to delete workday override" });
+    }
+  });
+
+  // ===== 段資料管理 API（v2.41.0）：內建地段 + 手動新增／修改的地段 =====
+  app.get("/api/land-sections", async (_req, res) => {
+    try {
+      res.json({ builtIn: BUILTIN_LAND_SECTIONS, custom: await storage.getLandSections() });
+    } catch (error) {
+      console.error("Error fetching land sections:", error);
+      res.status(500).json({ error: "Failed to fetch land sections" });
+    }
+  });
+
+  app.post("/api/land-sections", async (req, res) => {
+    const v = landSectionSchema.safeParse(req.body);
+    if (!v.success) return res.status(400).json({ error: v.error.issues[0]?.message || "資料不正確" });
+    try {
+      // 同名的現行地段已有別的代碼時擋下來，避免選單出現兩個一樣的段名
+      const dup = LAND_SECTIONS.find((x) => x.name === v.data.name && x.township === v.data.township && x.code !== v.data.code);
+      if (dup && !v.data.retired) return res.status(409).json({ error: `${v.data.township}${v.data.name} 已經是段代碼 ${dup.code}` });
+      const row = await storage.upsertLandSection(v.data);
+      await reloadLandSections();
+      res.json(row);
+    } catch (error) {
+      console.error("Error saving land section:", error);
+      res.status(500).json({ error: "儲存失敗" });
+    }
+  });
+
+  app.delete("/api/land-sections/:code", async (req, res) => {
+    try {
+      const ok = await storage.deleteLandSection(req.params.code);
+      await reloadLandSections();
+      ok ? res.status(204).send() : res.status(404).json({ error: "找不到這個段" });
+    } catch (error) {
+      console.error("Error deleting land section:", error);
+      res.status(500).json({ error: "刪除失敗" });
     }
   });
 

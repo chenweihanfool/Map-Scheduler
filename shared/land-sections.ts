@@ -128,8 +128,30 @@ export const ALL_LAND_SECTIONS: LandSection[] = [
   { code: "0339", name: "大坪頂段", township: "通霄鎮", retired: true },
 ].sort((a, b) => a.code.localeCompare(b.code));
 
+// 程式內建的地段（下面的 applyCustomSections 會把「段資料管理」手動新增的合併進來）
+export const BUILTIN_LAND_SECTIONS: LandSection[] = [...ALL_LAND_SECTIONS];
+
 // 現行地段：下拉選單只列這些
 export const LAND_SECTIONS: LandSection[] = ALL_LAND_SECTIONS.filter((s) => !s.retired);
+
+// v2.41.0 段資料管理：資料庫裡手動新增或修改的段（同段代碼以手動的為準），合併進上面的清單。
+// 直接改陣列內容（不換參照），所以各處 import 的 ALL_LAND_SECTIONS／LAND_SECTIONS 都會跟著更新
+export type CustomLandSection = { code: string; name: string; township: string; retired?: boolean | null };
+let sectionsVersion = 0;
+export const landSectionsVersion = () => sectionsVersion;
+export function applyCustomSections(rows: CustomLandSection[]): void {
+  const byCode = new Map<string, LandSection>(BUILTIN_LAND_SECTIONS.map((s) => [s.code, s]));
+  for (const r of rows) {
+    const code = (r.code || "").trim(), name = (r.name || "").trim(), township = (r.township || "").trim();
+    if (!/^\d{4}$/.test(code) || !name || !township) continue;
+    byCode.set(code, { code, name, township, ...(r.retired ? { retired: true } : {}) });
+  }
+  const all = Array.from(byCode.values()).sort((a, b) => a.code.localeCompare(b.code));
+  ALL_LAND_SECTIONS.splice(0, ALL_LAND_SECTIONS.length, ...all);
+  LAND_SECTIONS.splice(0, LAND_SECTIONS.length, ...all.filter((s) => !s.retired));
+  BY_NAME_LENGTH.splice(0, BY_NAME_LENGTH.length, ...sortByName(all));
+  sectionsVersion++;
+}
 
 // 地段欄位存的格式是「鄉鎮 + 段名」，例如「苑裡鎮苑東段」
 export function sectionLabel(section: LandSection): string {
@@ -138,9 +160,10 @@ export function sectionLabel(section: LandSection): string {
 
 // 長的段名先比對，避免短段名剛好是長段名的一部分時配錯；
 // 同名時現行地段優先（例如上坪段：現行 1115，舊的 0326 已停用）
-const BY_NAME_LENGTH = [...ALL_LAND_SECTIONS].sort(
+const sortByName = (list: LandSection[]) => [...list].sort(
   (a, b) => b.name.length - a.name.length || Number(!!a.retired) - Number(!!b.retired),
 );
+const BY_NAME_LENGTH = sortByName(ALL_LAND_SECTIONS);
 
 // 從地段地號字串找出對應的地段（例如「苑裡鎮苑東段184地號」→ 苑東段）
 export function findLandSection(text: string | null | undefined): LandSection | undefined {
