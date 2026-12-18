@@ -98,7 +98,7 @@ interface CaseFormDialogProps {
   defaultSurveyor?: string;   // 從排班表點空格新增：預先帶入測量員與時段
   defaultTime?: string;
   initialKind?: "case" | "leave";   // 首頁「請假」按鈕直接開請假
-  onPostpone?: (c: SurveyCase) => void;
+  onPostpone?: (c: SurveyCase, initial?: { date: string; time: string }) => void;
   onOpenCase?: (id: string) => void;
   onChangePostponeDate?: (c: SurveyCase) => void;
   onCancelPostpone?: (c: SurveyCase) => void;
@@ -180,6 +180,8 @@ export function CaseFormDialog({ open, onOpenChange, editCase, defaultDate, defa
   useEffect(() => {
     if (open) setKind(initialKind ?? "case");
   }, [open, initialKind]);
+  const [pastMove, setPastMove] = useState<FormValues | null>(null);   // 已過的案件改日期：先問要不要改用延期
+  const pastMoveOk = useRef(false);
   const isLeave = !isEditing && kind === "leave";
   // 連件：子件的案號、類型、地段、地號（其餘欄位與主件共用）
   type SubRow = { caseNumber: string; caseType: string; section: string; lotNumber: string };
@@ -639,6 +641,12 @@ export function CaseFormDialog({ open, onOpenChange, editCase, defaultDate, defa
       return;
     }
     const save = () => (isEditing ? updateMutation.mutate(data) : createMutation.mutate(data));
+    /* 已經過的案件改到別天：多半是要延期卻按成改日期。先提醒改用延期（原日期留紀錄、另建新案件），也可以「仍要更改」 */
+    if (isEditing && editCase && !pastMoveOk.current && !isPostponed(editCase) && onPostpone && editCase.surveyDate < format(new Date(), "yyyy-MM-dd") && data.surveyDate !== editCase.surveyDate) {
+      setPastMove(data);
+      return;
+    }
+    pastMoveOk.current = false;
     // 修改時日期沒變就不再提醒（例 已排在假日的案件只改備註）
     if (isEditing && editCase?.surveyDate === data.surveyDate && (editCase?.endDate ?? "") === (multiDay ? data.endDate ?? "" : "")) save();
     else guardWorkday(data.surveyDate, save);
@@ -1334,6 +1342,43 @@ export function CaseFormDialog({ open, onOpenChange, editCase, defaultDate, defa
       </DialogContent>
 
       {workdayAlert}
+
+      <AlertDialog open={!!pastMove} onOpenChange={(o) => { if (!o) setPastMove(null); }}>
+        <AlertDialogContent data-testid="past-move-dialog">
+          <AlertDialogHeader>
+            <AlertDialogTitle>這件案件的日期已經過了，要改用「延期」嗎？</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2 text-sm">
+                <p>
+                  原本排在 <b>{editCase && fmtDate(editCase.surveyDate)}</b>，你改成 <b>{pastMove && fmtDate(pastMove.surveyDate)}</b>。
+                </p>
+                <ul className="list-disc pl-5 space-y-1">
+                  <li><b>延期</b>（建議）：{editCase && fmtDate(editCase.surveyDate)} 留下延期紀錄，{pastMove && fmtDate(pastMove.surveyDate)} 另建一件新案件；報表、測量案件排程都對得上。</li>
+                  <li><b>仍要更改</b>：直接把這件搬到新日期，原日期不會留下紀錄（只適合當初日期登記錯誤）。</li>
+                </ul>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="gap-2 sm:gap-2">
+            <AlertDialogCancel data-testid="button-past-move-cancel">返回修改</AlertDialogCancel>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => { pastMoveOk.current = true; setPastMove(null); form.handleSubmit(onSubmit)(); }}
+              data-testid="button-past-move-force"
+            >
+              仍要更改
+            </Button>
+            <AlertDialogAction
+              onClick={() => { const d = pastMove!; setPastMove(null); onOpenChange(false); onPostpone?.(editCase!, { date: d.surveyDate, time: d.scheduledTime }); }}
+              className="bg-amber-600 hover:bg-amber-700 text-white"
+              data-testid="button-past-move-postpone"
+            >
+              改用延期
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={!!stale} onOpenChange={(o) => { if (!o) setStale(null); }}>
         <AlertDialogContent data-testid="stale-dialog">
