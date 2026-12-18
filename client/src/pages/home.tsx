@@ -26,10 +26,17 @@ import { isPostponePending, involves, type SurveyCase, type Surveyor, type Syste
 import { useToast } from "@/hooks/use-toast";
 import { surveyorColorStyle } from "@/lib/surveyor-colors";
 
-const APP_VERSION = "v2.43.0";
+const APP_VERSION = "v2.44.0";
 const RELEASE_DATE = "2026-12-18";
 
 const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: "v2.44.0",
+    date: "2026-12-18",
+    items: [
+      "新增依「段＋地號」查座標的服務：測量案件排程手動新增的案件（沒有連到 Map-Scheduler）也能在地圖上標出精確位置",
+    ],
+  },
   {
     version: "v2.43.0",
     date: "2026-12-18",

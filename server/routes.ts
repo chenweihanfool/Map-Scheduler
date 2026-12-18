@@ -380,6 +380,39 @@ export async function registerRoutes(
   });
 
   // Refresh coordinates for a case
+  /* 依「段＋地號」查座標（給測量案件排程手動新增、沒有連到 Map-Scheduler 的案件用）。
+     先找本系統已有座標的同地號案件，再查國土測繪中心；結果暫存在記憶體，避免重複查詢 */
+  const geoCache = new Map<string, { latitude: number; longitude: number; source: string }>();
+  let geoBusy = 0;
+  app.get("/api/geocode", async (req, res) => {
+    const parcel = String(req.query.parcel ?? "").replace(/\s+/g, "").replace(/地號$/, "");
+    if (!parcel || parcel.length > 80 || !/段.*\d/.test(parcel)) return res.status(400).json({ error: "請提供「段名＋地號」，例 苑裡鎮田寮段123-4" });
+    if (geoCache.has(parcel)) {
+      return res.json(geoCache.get(parcel));
+    }
+    try {
+      const cases = await storage.getAllCases();
+      const same = cases.find((c) => c.latitude != null && c.longitude != null && c.landParcel.replace(/\s+/g, "").replace(/地號$/, "") === parcel);
+      if (same) {
+        const r = { latitude: Number(same.latitude), longitude: Number(same.longitude), source: same.coordinateSource || "case" };
+        geoCache.set(parcel, r);
+        return res.json(r);
+      }
+      if (geoBusy >= 3) return res.status(429).json({ error: "查詢中的地號太多，請稍後再試" });
+      geoBusy++;
+      try {
+        const r = await lookupCoordinates(parcel);
+        const out = r ? { latitude: r.latitude, longitude: r.longitude, source: r.source } : null;
+        if (geoCache.size > 3000) geoCache.clear();
+        if (out) geoCache.set(parcel, out);   // 查不到可能只是對方逾時，不記下來，下次再查
+        return out ? res.json(out) : res.status(404).json({ error: "查無座標" });
+      } finally { geoBusy--; }
+    } catch (error) {
+      console.error("查座標失敗：", error);
+      res.status(500).json({ error: "查座標失敗" });
+    }
+  });
+
   app.post("/api/cases/:id/refresh-coordinates", async (req, res) => {
     try {
       const surveyCase = await storage.getCase(req.params.id);
