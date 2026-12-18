@@ -164,7 +164,8 @@ export function MobileLeaveWizard({ open, onClose, me, today }: { open: boolean;
       {/* 頂部：左邊「取消」文字按鈕（不用小叉叉），中間標題與步驟 */}
       <header className="shrink-0 border-b border-border/60" style={{ paddingTop: "env(safe-area-inset-top)" }}>
         <div className="h-14 px-2 flex items-center">
-          <button type="button" onClick={onClose} className="h-10 px-3 rounded-full text-base text-red-600 dark:text-red-400 font-medium active:bg-muted" data-testid="ml-cancel">取消</button>
+          {/* 完成畫面只留下方「完成」，不再出現「取消」 */}
+          {done ? <div className="w-[68px]" /> : <button type="button" onClick={onClose} className="w-[68px] h-10 rounded-full text-base text-red-600 dark:text-red-400 font-medium active:bg-muted" data-testid="ml-cancel">取消</button>}
           <div className="flex-1 text-center font-bold">{done ? "登記完成" : "請假／出差／上課"}</div>
           <div className="w-[68px] text-right pr-3 text-xs text-muted-foreground tabular-nums">{done || conflicts ? "" : `${step + 1} / 4`}</div>
         </div>
@@ -342,9 +343,12 @@ export function MobileLeaveWizard({ open, onClose, me, today }: { open: boolean;
               </div>
             )}
             <div className="flex gap-2">
-              <button type="button" onClick={back} className="h-12 px-5 rounded-2xl bg-muted text-base font-medium" data-testid="ml-back">
-                {step === 0 && !conflicts ? "取消" : conflicts ? "改日期" : "上一步"}
-              </button>
+              {/* 第一步左上角已有「取消」，下方不再重複；之後才顯示「上一步」 */}
+              {(step > 0 || conflicts) && (
+                <button type="button" onClick={back} className="h-12 px-5 rounded-2xl bg-muted text-base font-medium" data-testid="ml-back">
+                  {conflicts ? "改日期" : "上一步"}
+                </button>
+              )}
               {conflicts ? (
                 <button type="button" disabled={saving} onClick={() => void send(true)} className="flex-1 h-12 rounded-2xl bg-amber-500 text-white text-base font-bold disabled:opacity-50" data-testid="ml-force">
                   {saving ? "登記中…" : "仍要登記"}
