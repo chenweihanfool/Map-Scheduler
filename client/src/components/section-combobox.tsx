@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, ExternalLink, Plus } from "lucide-react";
+import { SectionQuickAdd } from "@/components/section-quick-add";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { ALL_LAND_SECTIONS, LAND_SECTIONS, sectionLabel, type LandSection } from "@shared/land-sections";
@@ -22,6 +23,26 @@ function matchSections(query: string): LandSection[] {
   return LAND_SECTIONS.filter((s) => sectionLabel(s).includes(q) || s.name.includes(q));
 }
 
+// 地段欄位的值是否是清單裡的段（含已停用的舊段，編輯舊案件時仍可儲存）
+export function knownSection(value: string | null | undefined): LandSection | undefined {
+  const v = (value || "").trim();
+  if (!v) return undefined;
+  return LAND_SECTIONS.find((s) => sectionLabel(s) === v) ?? ALL_LAND_SECTIONS.find((s) => sectionLabel(s) === v);
+}
+export const UNKNOWN_SECTION_MSG = "查無段代碼，請先至段資料管理新增";
+
+// 離開欄位時，把輸入的代碼或段名換成清單裡的段：代碼、完整段名，或只對到一個段時
+function resolveTyped(query: string): LandSection | undefined {
+  const q = query.trim();
+  if (!q || knownSection(q)) return undefined;
+  const byCode = findByCode(q);
+  if (byCode) return byCode;
+  const exact = LAND_SECTIONS.filter((s) => s.name === q || s.name === `${q}段` || sectionLabel(s) === q || sectionLabel(s) === `${q}段`);
+  if (exact.length === 1) return exact[0];
+  const opts = /^\d+$/.test(q) ? [] : matchSections(q);
+  return opts.length === 1 && opts !== LAND_SECTIONS ? opts[0] : undefined;
+}
+
 function findByCode(query: string): LandSection | undefined {
   const q = query.trim();
   if (!/^\d{1,4}$/.test(q)) return undefined;
@@ -32,6 +53,7 @@ export const SectionCombobox = forwardRef<HTMLInputElement, SectionComboboxProps
   ({ value, onChange, onBlur, className, ...inputProps }, ref) => {
     const [open, setOpen] = useState(false);
     const [highlight, setHighlight] = useState(0);
+    const [quickAdd, setQuickAdd] = useState(false);
     const listRef = useRef<HTMLDivElement>(null);
 
     const { all: sectionsNow } = useLandSections();   // 段資料管理新增後跟著更新
@@ -86,9 +108,9 @@ export const SectionCombobox = forwardRef<HTMLInputElement, SectionComboboxProps
 
     const handleBlur = () => {
       setOpen(false);
-      // 只輸入段代碼就離開欄位時，自動換成對應的段名
-      const byCode = findByCode(value || "");
-      if (byCode) onChange(sectionLabel(byCode));
+      // 只輸入段代碼、段名就離開欄位時，自動換成清單裡的段（例 1119 → 通霄鎮大南窩段）
+      const hit = resolveTyped(value || "");
+      if (hit) onChange(sectionLabel(hit));
       onBlur?.();
     };
 
@@ -121,6 +143,21 @@ export const SectionCombobox = forwardRef<HTMLInputElement, SectionComboboxProps
             段代碼 {current.code}{current.retired && "（此段已停用，請改選現行地段）"}
           </p>
         )}
+        {!current && !open && (value || "").trim() !== "" && (
+          <div className="mt-1 text-xs text-destructive" data-testid="text-section-unknown">
+            {UNKNOWN_SECTION_MSG}
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              <button type="button" onClick={() => setQuickAdd(true)} className="inline-flex items-center gap-1 rounded-md border border-primary/50 bg-primary/5 px-2 py-0.5 text-primary hover:bg-primary/10" data-testid="button-section-quick-add">
+                <Plus className="h-3 w-3" />直接新增這個段
+              </button>
+              <a href="/sections" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-muted-foreground hover:bg-muted">
+                <ExternalLink className="h-3 w-3" />開啟段資料管理
+              </a>
+            </div>
+          </div>
+        )}
+        <SectionQuickAdd open={quickAdd} initial={value || ""} onClose={() => setQuickAdd(false)}
+          onAdded={(s) => { setQuickAdd(false); onChange(sectionLabel(s)); }} />
         {open && (
           <div
             ref={listRef}
@@ -130,8 +167,12 @@ export const SectionCombobox = forwardRef<HTMLInputElement, SectionComboboxProps
             data-testid="list-section-options"
           >
             {options.length === 0 ? (
-              <div className="px-3 py-2 text-sm text-muted-foreground">
-                找不到符合的地段，可直接輸入
+              <div className="px-3 py-2 text-sm">
+                <div className="text-destructive">查無段代碼「{(value || "").trim()}」，請先新增這個段</div>
+                <button type="button" onMouseDown={(e) => { e.preventDefault(); setOpen(false); setQuickAdd(true); }}
+                  className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground" data-testid="option-section-add">
+                  <Plus className="h-3.5 w-3.5" />新增這個段
+                </button>
               </div>
             ) : (
               options.map((s, i) => (
