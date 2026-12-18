@@ -26,10 +26,19 @@ import { isPostponePending, involves, type SurveyCase, type Surveyor, type Syste
 import { useToast } from "@/hooks/use-toast";
 import { surveyorColorStyle } from "@/lib/surveyor-colors";
 
-const APP_VERSION = "v2.41.2";
-const RELEASE_DATE = "2026-12-17";
+const APP_VERSION = "v2.42.0";
+const RELEASE_DATE = "2026-12-18";
 
 const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: "v2.42.0",
+    date: "2026-12-18",
+    items: [
+      "地段只能選清單裡的段：輸入清單外的段代碼或段名時，欄位下方顯示「查無段代碼，請先至段資料管理新增」，案件不能儲存（連件也一樣），避免查不到座標、無法導航",
+      "不用離開案件表單：按「直接新增這個段」填段代碼、段名、鄉鎮即可新增並自動選好，填到一半的資料不會不見；也可以開新分頁到段資料管理",
+      "只打段代碼（開頭的 0 可省略）或段名（例 苑東）離開欄位時，自動換成完整段名",
+    ],
+  },
   {
     version: "v2.41.2",
     date: "2026-12-17",

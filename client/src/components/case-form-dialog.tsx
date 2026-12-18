@@ -34,7 +34,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { caseLabel, completeReceiveWord } from "@/lib/receive";
 import { Textarea } from "@/components/ui/textarea";
-import { SectionCombobox } from "@/components/section-combobox";
+import { SectionCombobox, knownSection, UNKNOWN_SECTION_MSG } from "@/components/section-combobox";
 import { Calendar } from "@/components/ui/calendar";
 import {
   Popover,
@@ -72,7 +72,8 @@ const formSchema = z.object({
   receiveWord: z.string().optional(),
   caseNumber: z.string(), // 可留空：案件有時還沒收件
   caseType: z.string().min(1, "案件類型為必填"),
-  section: z.string().min(1, "地段為必填"),
+  // v2.42.0 地段只能選清單裡的段（查不到段代碼就查不到座標）；欄位下方會顯示警告與「直接新增這個段」
+  section: z.string().min(1, "地段為必填").refine((v) => !!knownSection(v), ""),
   lotNumber: z.string().min(1, "地號為必填"),
   owner: z.string().optional(), // 申請人；法院案件為法院名稱
   courtDivision: z.string().optional(), // 法院案件：股別
@@ -628,6 +629,11 @@ export function CaseFormDialog({ open, onOpenChange, editCase, defaultDate, defa
   });
 
   const onSubmit = (data: FormValues) => {
+    const badSub = subRows.findIndex((r) => (r.section.trim() || r.lotNumber.trim()) && !knownSection(r.section));
+    if (badSub >= 0) {
+      toast({ title: `連件第 ${badSub + 1} 筆：${UNKNOWN_SECTION_MSG}`, description: "可以在那一筆的地段欄位下方按「直接新增這個段」", variant: "destructive" });
+      return;
+    }
     if (multiDay && !(data.endDate && data.endDate > data.surveyDate)) {
       form.setError("endDate", { message: "多日作業的最後一天要晚於第一天（只做一天請關掉「多日」）" });
       return;
