@@ -245,8 +245,9 @@ export default function MobileHome() {
         <div className="h-[60px] px-4 flex items-center gap-3">
           <div className="min-w-0 flex-1">
             <div className="text-xs text-muted-foreground truncate">
-              {fmtDate(new Date(), { weekday: true })}
-              {dataUpdatedAt > 0 && <span className="ml-2 opacity-70" data-testid="m-updated">更新於 {format(dataUpdatedAt, "HH:mm")}</span>}
+              {/* 窄螢幕放不下完整年份，只留月日與星期，更新時間才不會被截掉 */}
+              {(() => { const d = new Date(`${today}T00:00:00`); return `${d.getMonth() + 1}/${d.getDate()}（${WEEK[d.getDay()]}）`; })()}
+              {dataUpdatedAt > 0 && <span className="ml-1.5 opacity-70" data-testid="m-updated">· {format(dataUpdatedAt, "HH:mm")} 更新</span>}
             </div>
             <div className="text-lg font-bold leading-tight truncate">
               {tab === "mine" ? (myAsst ? (partner ? `${partner.name} 組的排程` : "大家的排程") : who ? `${who} 的排程` : "所有人的排程") : tab === "month" ? "月曆" : tab === "all" ? "大家的排程" : "更多"}
@@ -260,9 +261,12 @@ export default function MobileHome() {
             type="button"
             onClick={() => setWizard(true)}
             className="shrink-0 h-10 pl-3 pr-3.5 rounded-full flex items-center gap-1.5 bg-red-600 text-white text-sm font-bold shadow-md shadow-red-600/30 ring-2 ring-red-600/20 active:scale-95 transition"
+            aria-label="請假／出差／上課"
             data-testid="m-leave"
           >
-            <CalendarOff className="h-4 w-4" />請假／出差／上課
+            <CalendarOff className="h-4 w-4" />
+            {/* 窄手機（約 360px）放不下全名，只顯示「請假」，避免擠掉標題 */}
+            <span className="hidden min-[400px]:inline">請假／出差／上課</span><span className="min-[400px]:hidden">請假</span>
           </button>
         </div>
       </header>
