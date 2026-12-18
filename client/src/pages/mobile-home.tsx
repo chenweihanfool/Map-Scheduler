@@ -61,6 +61,7 @@ export default function MobileHome() {
   useEffect(() => { setDetailMore(false); }, [detail?.id]);
   const [form, setForm] = useState<{ open: boolean; edit?: SurveyCase | null; kind?: "case" | "leave" }>({ open: false });
   const [postponeCase, setPostponeCase] = useState<SurveyCase | null>(null);
+  const [postponeInit, setPostponeInit] = useState<{ date: string; time: string } | null>(null);
   const [changeDateCase, setChangeDateCase] = useState<SurveyCase | null>(null);
   const cancelPostpone = useCancelPostpone();
   const [pull, setPull] = useState(0);     // 下拉重新整理：目前拉了多少 px
@@ -444,13 +445,13 @@ export default function MobileHome() {
         editCase={form.edit ?? null}
         initialKind={form.kind}
         defaultSurveyor={!form.edit && form.kind !== "leave" && who ? who : undefined}
-        onPostpone={(c) => setPostponeCase(c)}
+        onPostpone={(c, init) => { setPostponeInit(init ?? null); setPostponeCase(c); }}
         onOpenCase={openById}
         onChangePostponeDate={(c) => setChangeDateCase(c)}
         onCancelPostpone={(c) => cancelPostpone.mutate(c.id)}
       />
       <MobileLeaveWizard open={wizard} onClose={() => setWizard(false)} me={mePerson} today={today} />
-      <PostponeDialog open={!!postponeCase} onOpenChange={(o) => !o && setPostponeCase(null)} caseData={postponeCase} />
+      <PostponeDialog open={!!postponeCase} onOpenChange={(o) => !o && setPostponeCase(null)} caseData={postponeCase} initial={postponeInit} />
       <ChangePostponeDateDialog open={!!changeDateCase} onOpenChange={(o) => !o && setChangeDateCase(null)} caseData={changeDateCase} />
     </div>
   );

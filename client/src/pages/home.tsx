@@ -26,10 +26,18 @@ import { isPostponePending, involves, type SurveyCase, type Surveyor, type Syste
 import { useToast } from "@/hooks/use-toast";
 import { surveyorColorStyle } from "@/lib/surveyor-colors";
 
-const APP_VERSION = "v2.42.1";
+const APP_VERSION = "v2.43.0";
 const RELEASE_DATE = "2026-12-18";
 
 const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: "v2.43.0",
+    date: "2026-12-18",
+    items: [
+      "已經過的案件改到別天時（編輯日期或在月曆、排班表拖曳），先提醒改用「延期」：原日期留延期紀錄、新日期另建一件，報表與測量案件排程才對得上",
+      "按「改用延期」會直接打開延期視窗，延期日期與時間已帶好；確定只是當初日期登記錯，也可以按「仍要更改」直接改",
+    ],
+  },
   {
     version: "v2.42.1",
     date: "2026-12-18",
@@ -715,6 +723,7 @@ export default function Home() {
 
   const { toast } = useToast();
   const [postponeCase, setPostponeCase] = useState<SurveyCase | null>(null);
+  const [postponeInit, setPostponeInit] = useState<{ date: string; time: string } | null>(null);
   const [changeDateCase, setChangeDateCase] = useState<SurveyCase | null>(null);
   const cancelPostpone = useCancelPostpone();
   const openCaseById = (id: string) => {
@@ -1004,7 +1013,7 @@ export default function Home() {
         defaultSurveyor={slotDefaults?.surveyor}
         defaultTime={slotDefaults?.time}
         initialKind={formKind}
-        onPostpone={(c) => setPostponeCase(c)}
+        onPostpone={(c, init) => { setPostponeInit(init ?? null); setPostponeCase(c); }}
         onOpenCase={openCaseById}
         onChangePostponeDate={(c) => setChangeDateCase(c)}
         onCancelPostpone={(c) => cancelPostpone.mutate(c.id)}
@@ -1021,7 +1030,7 @@ export default function Home() {
         onOpenChange={setIsDetailOpen}
         caseData={detailCase}
         onEdit={handleEditFromDetail}
-        onPostpone={(c) => setPostponeCase(c)}
+        onPostpone={(c) => { setPostponeInit(null); setPostponeCase(c); }}
         onOpenCase={openCaseById}
         onChangePostponeDate={(c) => setChangeDateCase(c)}
         onCancelPostpone={(c) => cancelPostpone.mutate(c.id)}
@@ -1031,6 +1040,7 @@ export default function Home() {
         open={!!postponeCase}
         onOpenChange={(o) => !o && setPostponeCase(null)}
         caseData={postponeCase}
+        initial={postponeInit}
         onDone={(r) => r.copy && handleCaseDetail(r.copy)}
       />
 

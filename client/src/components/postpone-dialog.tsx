@@ -30,6 +30,8 @@ interface PostponeDialogProps {
   onOpenChange: (open: boolean) => void;
   caseData: SurveyCase | null;
   onDone?: (result: { original: SurveyCase; copy?: SurveyCase }) => void;
+  /** 預先帶入的延期日期與時間（例 從「改了已過案件的日期」導過來） */
+  initial?: { date: string; time: string } | null;
 }
 
 const QUICK_TIMES = [
@@ -65,7 +67,7 @@ function SlotSuggestion({ caseData, after, date, time, onApply }: { caseData: Su
 }
 
 // 延期（比照測量案件排程）：選延期理由，延期日期可先不填；有日期時另建一筆新案件
-export function PostponeDialog({ open, onOpenChange, caseData, onDone }: PostponeDialogProps) {
+export function PostponeDialog({ open, onOpenChange, caseData, onDone, initial }: PostponeDialogProps) {
   const { toast } = useToast();
   const [reason, setReason] = useState("");
   const [date, setDate] = useState("");
@@ -76,10 +78,10 @@ export function PostponeDialog({ open, onOpenChange, caseData, onDone }: Postpon
   useEffect(() => {
     if (!open || !caseData) return;
     setReason(caseData.postponeReason ?? "");
-    setDate("");
-    const t = caseData.scheduledTime?.match(/(\d{1,2}):(\d{2})/);
+    setDate(initial?.date ?? "");
+    const t = (initial?.time || caseData.scheduledTime)?.match(/(\d{1,2}):(\d{2})/);
     setTime(t ? `${t[1].padStart(2, "0")}:${t[2]}` : "");
-  }, [open, caseData]);
+  }, [open, caseData, initial]);
 
   const mutation = useMutation({
     mutationFn: async () => {
