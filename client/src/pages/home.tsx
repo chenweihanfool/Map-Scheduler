@@ -26,10 +26,19 @@ import { isPostponePending, involves, type SurveyCase, type Surveyor, type Syste
 import { useToast } from "@/hooks/use-toast";
 import { surveyorColorStyle } from "@/lib/surveyor-colors";
 
-const APP_VERSION = "v2.42.0";
+const APP_VERSION = "v2.42.1";
 const RELEASE_DATE = "2026-12-18";
 
 const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: "v2.42.1",
+    date: "2026-12-18",
+    items: [
+      "修正 2027 年的國定假日（春節、清明、端午、中秋、國慶等）沒有標示：補上 2027 年行事曆，日曆、工作日計算與跨日請假都會略過假日",
+      "往後年度不用再等改版：伺服器每天會自動向公開的政府行事曆資料取得今年與明年的假日與補班日",
+      "工作日設定切到還沒公布行事曆的年份時，會提示「行事曆尚未取得，公布後自動補上」",
+    ],
+  },
   {
     version: "v2.42.0",
     date: "2026-12-18",

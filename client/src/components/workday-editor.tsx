@@ -21,7 +21,7 @@ interface WorkdayEditorProps {
 // 調整工作日：點日期切換上班／休假（比照測量案件排程）；平日改休假可填說明（例 颱風假），假日改上班即補班
 export function WorkdayEditor({ open, onOpenChange, month: initial }: WorkdayEditorProps) {
   const { toast } = useToast();
-  const { overrides, info } = useWorkdays();
+  const { overrides, info, holidayYears } = useWorkdays();
   const [month, setMonth] = useState(initial);
   const [label, setLabel] = useState("");
   const days = useMemo(() => eachDayOfInterval({ start: startOfMonth(month), end: endOfMonth(month) }), [month]);
@@ -56,6 +56,11 @@ export function WorkdayEditor({ open, onOpenChange, month: initial }: WorkdayEdi
           <div className="font-semibold">{fmtMonth(month)}</div>
           <Button variant="outline" size="icon" onClick={() => setMonth(addMonths(month, 1))}><ChevronRight className="h-4 w-4" /></Button>
         </div>
+        {holidayYears.length > 0 && !holidayYears.includes(month.getFullYear()) && (
+          <p className="rounded-md bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 text-xs px-3 py-2" data-testid="holiday-missing">
+            {month.getFullYear()} 年的國定假日行事曆還沒有取得（人事行政總處通常在前一年年中公布），公布後系統會自動補上；在那之前可以在這裡手動調整。
+          </p>
+        )}
         <div className="grid grid-cols-7 gap-1 text-center text-xs" data-testid="workday-grid">
           {["一", "二", "三", "四", "五", "六", "日"].map((d) => <div key={d} className="text-muted-foreground py-1">{d}</div>)}
           {Array.from({ length: lead }, (_, i) => <div key={`pad${i}`} />)}

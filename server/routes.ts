@@ -5,6 +5,7 @@ import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { mergeAfterSave } from "./leave-merge";
+import { TW_HOLIDAYS, TW_MAKEUP, holidayYears } from "@shared/holidays";
 import { BUILTIN_LAND_SECTIONS, LAND_SECTIONS, applyCustomSections } from "@shared/land-sections";
 
 // 段資料管理：把資料庫的手動地段合併進共用清單（啟動時與每次修改後）
@@ -977,6 +978,11 @@ export async function registerRoutes(
   });
 
   // ===== 工作日調整 API（月曆「調整工作日」）=====
+  // 國定假日（內建＋自動取得的年度）與週末補班日；前端併進 shared/holidays 後判斷工作日
+  app.get("/api/holidays", (_req, res) => {
+    res.json({ holidays: TW_HOLIDAYS, makeup: TW_MAKEUP, years: holidayYears() });
+  });
+
   app.get("/api/workdays", async (_req, res) => {
     try {
       res.json(await storage.getWorkdayOverrides());

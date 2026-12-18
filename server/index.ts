@@ -4,6 +4,7 @@ import { serveStatic } from "./static";
 import { createServer } from "http";
 import { upgradeAgents, upgradeCaseTypeAliases, upgradeCourtFields, upgradeLeaveType, upgradeLeaveExternalId, upgradeCaseUpdatedAt, upgradeTimeFormat, upgradeAssistants, upgradePostponeFields, upgradeReceiveFields, upgradeSurveyorColor, upgradeWorkdayOverrides, upgradeTripClassType, upgradeLandSections, upgradeCaseHelpers } from "./schema-upgrade";
 import { reloadLandSections, relookupCustomSections } from "./routes";
+import { upgradeHolidays, scheduleHolidaySync } from "./holidays-sync";
 import { mergeConsecutiveLeaves } from "./leave-merge";
 
 const app = express();
@@ -83,6 +84,8 @@ app.use((req, res, next) => {
   await upgradeAssistants();
   await upgradeTripClassType();
   await upgradeLandSections();
+  await upgradeHolidays();
+  scheduleHolidaySync();   // 國定假日：今年、明年沒有資料時自動取得
   await upgradeCaseHelpers();
   await reloadLandSections();
   void relookupCustomSections();   // 手動新增的段：之前查不到座標的案件重新查
