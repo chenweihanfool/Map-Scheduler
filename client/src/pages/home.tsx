@@ -26,10 +26,17 @@ import { isPostponePending, involves, type SurveyCase, type Surveyor, type Syste
 import { useToast } from "@/hooks/use-toast";
 import { surveyorColorStyle } from "@/lib/surveyor-colors";
 
-const APP_VERSION = "v2.44.0";
-const RELEASE_DATE = "2026-12-18";
+const APP_VERSION = "v2.44.1";
+const RELEASE_DATE = "2026-12-21";
 
 const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: "v2.44.1",
+    date: "2026-12-21",
+    items: [
+      "修正測量案件排程讀不到段資料、國定假日與查座標：這三項開放給其他網頁讀取（只能讀，不能改）",
+    ],
+  },
   {
     version: "v2.44.0",
     date: "2026-12-18",
