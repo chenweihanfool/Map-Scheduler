@@ -26,8 +26,8 @@ app.use(
 
 app.use(express.urlencoded({ extended: false }));
 
-// 允許「測量案件排程」等其他網頁讀取案件、測量員清單與請假（只開放 GET，不開放新增、修改、刪除）
-app.use(["/api/cases", "/api/surveyors", "/api/leaves"], (req, res, next) => {
+// 允許「測量案件排程」等其他網頁讀取案件、測量員清單、請假、段資料、國定假日與查座標（只開放 GET，不開放新增、修改、刪除）
+app.use(["/api/cases", "/api/surveyors", "/api/leaves", "/api/land-sections", "/api/holidays", "/api/geocode"], (req, res, next) => {
   if (req.method === "GET") res.setHeader("Access-Control-Allow-Origin", "*");
   next();
 });
