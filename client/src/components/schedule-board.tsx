@@ -88,6 +88,8 @@ export function ScheduleBoard({ cases, surveyorFilter, dimPastCases, onCaseClick
       .filter(({ s }) => surveyorFilter === s.name || visOf(s.name) !== "hide"),
     [surveyors, surveyorFilter, visOf],
   );
+  // 最下面「助理請假」列只放非固定助理（搭配的測量員已不在名單上的也放這裡）
+  const bottomAsst = assistants.filter((a) => !a.surveyorId || !surveyors.some((s) => s.id === a.surveyorId));
   const dimRow = (name: string) => surveyorFilter !== name && visOf(name) === "dim";
 
   // 測量員|日期|上下午 → 案件
@@ -207,6 +209,22 @@ export function ScheduleBoard({ cases, surveyorFilter, dimPastCases, onCaseClick
                   const list = slots.get(`${s.name}|${k}|${h.key}`) || [];
                   const lv = leaveAt(s.name, k, h);
                   const free = !list.some((c) => !isPostponed(c)) && !lv.length && w.workday;
+                  const asstChip = (() => {
+                        // v2.45.0 固定助理請假直接放在搭配的測量員（組長）這格供參；都請假時再列出可找的非固定助理
+                        const st = assistants.length ? assistantStatus(s, k, h.key, assistants, asstLeaves) : null;
+                        if (!st || (!st.fixedOff.length && !(st.warn && w.workday))) return null;
+                        const own = assistantLeavesOn(asstLeaves, k, h.key).filter((l) => st.fixedOff.some((a) => a.id === l.assistantId));
+                        const tip = [
+                          ...own.map((l) => `${l.assistantName} ${l.leaveType || "休假"} ${l.startDatetime} ~ ${l.endDatetime}${l.reason ? `（${l.reason}）` : ""}`),
+                          ...(st.warn && w.workday ? [assistantWarning(s.name, st, h.key)] : []),
+                        ].join("\n");
+                        return (
+                          <div className="text-[11px] px-1.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 font-medium break-words" title={tip} data-testid={`board-asst-${s.name}-${k}-${h.key}`}>
+                            {st.fixedOff.length ? `助理 ${st.fixedOff.map((a) => a.name).join("、")} 休` : "助理休"}
+                            {st.warn && w.workday && st.floatAvail.length ? `・可找 ${st.floatAvail.map((a) => a.name).join("、")}` : ""}
+                          </div>
+                        );
+                  })();
                   return (
                     <div
                       key={`${s.id}-${k}-${h.key}`}
@@ -229,16 +247,8 @@ export function ScheduleBoard({ cases, surveyorFilter, dimPastCases, onCaseClick
                         if (c) move(c, { date: dropStartDate(c, e, k), surveyor: s.name, time: halfOf(c) === h.key ? c.scheduledTime : h.time });
                       }}
                     >
-                      {!list.length && !lv.length && <span className="absolute right-1 top-0.5 text-[10px] text-muted-foreground/50 pointer-events-none">{h.label}</span>}
-                      {(() => {
-                        // 固定助理都請假：標「助理休」，滑鼠移上去看可支援的非固定助理
-                        const st = assistants.length && w.workday ? assistantStatus(s, k, h.key, assistants, asstLeaves) : null;
-                        return st?.warn ? (
-                          <div className="text-[11px] px-1.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 font-medium" title={assistantWarning(s.name, st, h.key)} data-testid={`board-asst-${s.name}-${k}-${h.key}`}>
-                            助理休{st.floatAvail.length ? `・可找 ${st.floatAvail.map((a) => a.name).join("、")}` : ""}
-                          </div>
-                        ) : null;
-                      })()}
+                      {!list.length && !lv.length && !asstChip && <span className="absolute right-1 top-0.5 text-[10px] text-muted-foreground/50 pointer-events-none">{h.label}</span>}
+                      {asstChip}
                       {lv.map((l) => (
                         <div
                           key={l.id}
@@ -269,12 +279,13 @@ export function ScheduleBoard({ cases, surveyorFilter, dimPastCases, onCaseClick
             ];
           })}
 
-          {/* 助理請假（給排件參考）：每天上午／下午誰請假，固定助理標出搭配的測量員 */}
-          {assistants.length > 0 && [
+          {/* 助理請假（給排件參考）：固定助理已放在搭配的測量員那一列，這裡只列非固定助理
+              （以及搭配的測量員沒顯示在表上的固定助理） */}
+          {bottomAsst.length > 0 && [
             <div key="asst-h" className="bg-muted/60 sticky left-0 z-10 px-2 py-1 text-xs text-muted-foreground" style={{ gridColumn: 1, gridRow: rows.length * 2 + 2 }}>助理請假</div>,
             ...days.map((d, j) => {
               const k = keys[j], weekBreak = j > 0 && d.getDay() < days[j - 1].getDay();
-              const list = HALVES.map((h) => ({ h, names: assistantLeavesOn(asstLeaves, k, h.key).map((l) => l.assistantName) }));
+              const list = HALVES.map((h) => ({ h, names: assistantLeavesOn(asstLeaves, k, h.key).filter((l) => bottomAsst.some((a) => a.id === l.assistantId)).map((l) => l.assistantName) }));
               return (
                 <div key={`asst-${k}`} style={{ gridColumn: j + 2, gridRow: rows.length * 2 + 2 }} className={cn("bg-muted/40 px-1.5 py-1 text-[11px] leading-4 space-y-0.5", weekBreak && "border-l-4 border-l-border")} data-testid={`board-asst-row-${k}`}>
                   {list.every((x) => !x.names.length) ? <span className="text-muted-foreground/60">—</span> : list.map(({ h, names }) => names.length ? (
@@ -289,11 +300,11 @@ export function ScheduleBoard({ cases, surveyorFilter, dimPastCases, onCaseClick
           ]}
 
           {/* 每天合計 */}
-          <div className="bg-muted sticky left-0 z-10 px-2 py-1 text-xs text-muted-foreground" style={{ gridColumn: 1, gridRow: rows.length * 2 + 2 + (assistants.length ? 1 : 0) }}>每日合計</div>
+          <div className="bg-muted sticky left-0 z-10 px-2 py-1 text-xs text-muted-foreground" style={{ gridColumn: 1, gridRow: rows.length * 2 + 2 + (bottomAsst.length ? 1 : 0) }}>每日合計</div>
           {days.map((d, j) => {
             const k = keys[j], am = countOf(k, "am"), pm = countOf(k, "pm"), weekBreak = j > 0 && d.getDay() < days[j - 1].getDay();
             return (
-              <div key={`t-${k}`} style={{ gridColumn: j + 2, gridRow: rows.length * 2 + 2 + (assistants.length ? 1 : 0) }} className={cn("bg-muted px-1.5 py-1 text-center text-xs tabular-nums text-muted-foreground", weekBreak && "border-l-4 border-l-border")}>
+              <div key={`t-${k}`} style={{ gridColumn: j + 2, gridRow: rows.length * 2 + 2 + (bottomAsst.length ? 1 : 0) }} className={cn("bg-muted px-1.5 py-1 text-center text-xs tabular-nums text-muted-foreground", weekBreak && "border-l-4 border-l-border")}>
                 {am + pm ? <>上 <b className="text-foreground">{am}</b>・下 <b className="text-foreground">{pm}</b></> : "—"}
               </div>
             );

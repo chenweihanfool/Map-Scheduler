@@ -10,6 +10,8 @@ import {
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
 import { CaseFormDialog } from "@/components/case-form-dialog";
 import { MobileLeaveWizard, type Person } from "@/components/mobile-leave-wizard";
+import { MobileLeaveDetail } from "@/components/mobile-leave-detail";
+import { assistantLeaveAsEditable, type EditableLeave } from "@/components/leave-form";
 import { PostponeDialog, ChangePostponeDateDialog, useCancelPostpone } from "@/components/postpone-dialog";
 import { useWorkdays } from "@/hooks/use-workdays";
 import { surveyorColorKey, COLOR_STYLES } from "@/lib/surveyor-colors";
@@ -56,7 +58,7 @@ export default function MobileHome() {
   const [wizard, setWizard] = useState(false);   // 手機版請假登記（整頁）
   const [tab, setTab] = useState<Tab>("mine");
   const [detail, setDetail] = useState<SurveyCase | null>(null);
-  const [leaveDetail, setLeaveDetail] = useState<SurveyorLeave | null>(null);
+  const [leaveDetail, setLeaveDetail] = useState<EditableLeave | null>(null);
   const [detailMore, setDetailMore] = useState(false);   // 案件詳細的「更多操作」：每次打開都先收起來
   useEffect(() => { setDetailMore(false); }, [detail?.id]);
   const [form, setForm] = useState<{ open: boolean; edit?: SurveyCase | null; kind?: "case" | "leave" }>({ open: false });
@@ -216,11 +218,11 @@ export default function MobileHome() {
               <UserRoundX className="h-5 w-5 shrink-0" />{x.text}
             </div>
           ) : (
-            <div key={x.l.id} className="flex items-center gap-2.5 rounded-2xl bg-muted/60 px-3 py-2 text-sm text-muted-foreground" data-testid="m-asst-leave">
+            <button type="button" key={x.l.id} onClick={() => setLeaveDetail(assistantLeaveAsEditable(x.l))} className="w-full text-left flex items-center gap-2.5 rounded-2xl bg-muted/60 px-3 py-2 text-sm text-muted-foreground" data-testid="m-asst-leave">
               <UserRoundX className="h-4 w-4 shrink-0" />
               <span className="flex-1 truncate">助理 {x.l.assistantName}・{x.l.leaveType}</span>
               <span className="text-xs tabular-nums">{x.l.startDatetime.slice(11)}~{x.l.endDatetime.slice(11)}</span>
-            </div>
+            </button>
           ))}
       </section>
     );
@@ -425,19 +427,12 @@ export default function MobileHome() {
         </DrawerContent>
       </Drawer>
 
-      <Drawer open={!!leaveDetail} onOpenChange={(o) => { if (!o) setLeaveDetail(null); }}>
-        <DrawerContent>
-          {leaveDetail && (
-            <div className="px-5 pb-8">
-              <DrawerHeader className="px-0 text-left">
-                <DrawerTitle className="text-red-600 dark:text-red-400">{leaveDetail.leaveType || "休假"}・{leaveDetail.surveyorName}</DrawerTitle>
-                <DrawerDescription>{fmtDate(leaveDetail.startDatetime)} {leaveDetail.startDatetime.slice(11)} ~ {fmtDate(leaveDetail.endDatetime)} {leaveDetail.endDatetime.slice(11)}</DrawerDescription>
-              </DrawerHeader>
-              {leaveDetail.reason && <p className="text-sm">{leaveDetail.reason}</p>}
-            </div>
-          )}
-        </DrawerContent>
-      </Drawer>
+      {/* 請假詳細：自己的請假／出差可以改時間或刪除 */}
+      <MobileLeaveDetail
+        leave={leaveDetail}
+        canEdit={!!leaveDetail && me !== "*" && (leaveDetail.kind === "assistant" ? !!myAsst && myAsst.id === leaveDetail.surveyorId : meKind !== "assistant" && leaveDetail.surveyorName === me)}
+        onClose={() => setLeaveDetail(null)}
+      />
 
       <CaseFormDialog
         open={form.open}
