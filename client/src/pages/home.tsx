@@ -26,10 +26,20 @@ import { isPostponePending, involves, type SurveyCase, type Surveyor, type Syste
 import { useToast } from "@/hooks/use-toast";
 import { surveyorColorStyle } from "@/lib/surveyor-colors";
 
-const APP_VERSION = "v2.44.1";
-const RELEASE_DATE = "2026-12-21";
+const APP_VERSION = "v2.45.0";
+const RELEASE_DATE = "2026-12-24";
 
 const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: "v2.45.0",
+    date: "2026-12-24",
+    items: [
+      "手機版請假的時段多一個「其他時間」，可以自己選開始、結束時間（選多天時每天都是這個時段）",
+      "月曆上的「助理休 N」可以點開：列出今天以後所有助理請假，點到的那天排最上面，可直接改時間或刪除（刪除可復原）",
+      "排班表：固定助理請假直接標在搭配的測量員那一格（例「助理 張小明 休」）；最下面「助理請假」列只放非固定助理",
+      "手機版點自己的請假／出差，可以直接改時間或刪除（刪除可復原；新時間撞到排定案件會先提醒）",
+    ],
+  },
   {
     version: "v2.44.1",
     date: "2026-12-21",

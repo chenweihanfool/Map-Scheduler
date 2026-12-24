@@ -34,6 +34,7 @@ import { assistantLeavesOn, useAssistants } from "@/lib/assistants";
 import { SurveyorVisibilityMenu } from "@/components/surveyor-visibility-menu";
 import type { WorkdayInfo } from "@shared/holidays";
 import { WorkdayEditor } from "@/components/workday-editor";
+import { AssistantLeavesDialog } from "@/components/assistant-leaves-dialog";
 
 // 請假時段：同一天只顯示時間，跨天加上月/日
 const leavePeriod = (l: SurveyorLeave) => {
@@ -142,6 +143,7 @@ export function CalendarView({
   const { visOf } = useSurveyorVisibility();
   const { assistants, leaves: asstLeaves } = useAssistants();
   const showAsst = assistants.length > 0 && visOf(ASSISTANTS_KEY) !== "hide";
+  const [asstDay, setAsstDay] = useState<string | null>(null);   // 點「助理休 N」打開的那天
   const shown = (name: string) => surveyorFilter === name || visOf(name) !== "hide";
   const isDim = (name: string) => surveyorFilter !== name && visOf(name) === "dim";
 
@@ -400,7 +402,7 @@ export function CalendarView({
                 </span>
               )}
               {/* Date number + Add button */}
-              <div className="flex items-center justify-between mb-1 xl:mb-0.5 shrink-0">
+              <div className="relative z-[1] flex items-center justify-between mb-1 xl:mb-0.5 shrink-0">
                 <button
                   className={cn(
                     "text-sm w-7 h-7 flex items-center justify-center rounded-full transition-colors",
@@ -430,9 +432,9 @@ export function CalendarView({
                     return `${n}（${p ? `${p}的助理` : "非固定"}）${ls}`;
                   }).join("\n");
                   return (
-                    <span className={cn("shrink-0 rounded px-1 text-[10px] leading-4 font-medium bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300", !isCurrentMonth && "opacity-50")} title={tip} data-testid={`asst-badge-${dateKey}`}>
+                    <button type="button" onClick={(e) => { e.stopPropagation(); setAsstDay(dateKey); }} className={cn("shrink-0 rounded px-1 text-[10px] leading-4 font-medium bg-amber-100 text-amber-800 hover:bg-amber-200 hover:underline dark:bg-amber-950 dark:text-amber-300 cursor-pointer", !isCurrentMonth && "opacity-50")} title={`${tip}\n（點一下查看、修改所有助理請假）`} data-testid={`asst-badge-${dateKey}`}>
                       助理休 {names.length}
-                    </span>
+                    </button>
                   );
                 })()}
                 <Button
@@ -576,6 +578,7 @@ export function CalendarView({
       </div>
 
       {rescheduleAlert}
+      <AssistantLeavesDialog date={asstDay} onClose={() => setAsstDay(null)} surveyors={surveyorsList} />
       <WorkdayEditor open={editWorkdays} onOpenChange={setEditWorkdays} month={currentMonth} key={editWorkdays ? "open" : "closed"} />
 
       {/* 請假詳細（點月曆上的橫條） */}

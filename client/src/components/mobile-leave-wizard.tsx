@@ -12,8 +12,9 @@ import { LEAVE_TYPES, type Assistant, type AssistantLeave, type LeaveType, type 
 // 日期用月曆多選，連續的日子自動合成一段（中間只隔週末、假日也算連續），伺服器也會再把連續的請假合併。
 
 export type Person = { kind: "surveyor" | "assistant"; id: string; name: string };
-type Period = "全天" | "上午" | "下午";
-const PERIOD_TIME: Record<Period, [string, string]> = { "全天": ["08:00", "17:00"], "上午": ["08:00", "12:00"], "下午": ["13:00", "17:00"] };
+type Period = "全天" | "上午" | "下午" | "其他";
+// v2.45.0「其他時間」：自己選開始、結束時間
+const PERIOD_TIME: Record<Exclude<Period, "其他">, [string, string]> = { "全天": ["08:00", "17:00"], "上午": ["08:00", "12:00"], "下午": ["13:00", "17:00"] };
 const WEEK = ["日", "一", "二", "三", "四", "五", "六"];
 const STEPS = ["誰要登記", "類型", "說明", "日期"] as const;
 const REASONS: Record<LeaveType, string[]> = {
@@ -58,6 +59,7 @@ export function MobileLeaveWizard({ open, onClose, me, today }: { open: boolean;
   const [reason, setReason] = useState("");
   const [dates, setDates] = useState<string[]>([]);
   const [period, setPeriod] = useState<Period>("全天");
+  const [custom, setCustom] = useState<[string, string]>(["09:00", "11:00"]);
   const [month, setMonth] = useState(() => new Date(`${today}T00:00:00`));
   const [saving, setSaving] = useState(false);
   const [conflicts, setConflicts] = useState<Conflict[] | null>(null);
@@ -66,7 +68,7 @@ export function MobileLeaveWizard({ open, onClose, me, today }: { open: boolean;
   // 每次打開都從頭開始，預設是自己
   useEffect(() => {
     if (!open) return;
-    setStep(0); setPerson(me); setChoosing(!me); setType(null); setReason(""); setDates([]); setPeriod("全天");
+    setStep(0); setPerson(me); setChoosing(!me); setType(null); setReason(""); setDates([]); setPeriod("全天"); setCustom(["09:00", "11:00"]);
     setMonth(new Date(`${today}T00:00:00`)); setConflicts(null); setDone(null); setSaving(false);
   }, [open]);   // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -98,6 +100,9 @@ export function MobileLeaveWizard({ open, onClose, me, today }: { open: boolean;
   const segments = period === "全天" ? runs : runs.flat().map((d) => [d]);
   const summary = runs.map((r) => (r.length > 1 ? `${md(r[0])}–${md(r[r.length - 1])}` : md(r[0]))).join("、");
   const workdayCount = dates.filter((d) => dayInfo(d).workday).length;
+  const [st, et] = period === "其他" ? custom : PERIOD_TIME[period];
+  const customBad = period === "其他" && !(st && et && st < et);
+  const periodLabel = period === "全天" ? "" : period === "其他" ? `（${st}–${et}）` : `（${period}）`;
 
   if (!open) return null;
 
@@ -105,8 +110,8 @@ export function MobileLeaveWizard({ open, onClose, me, today }: { open: boolean;
 
   const send = async (force: boolean) => {
     if (!person || !type) return;
+    if (customBad) return;
     setSaving(true);
-    const [st, et] = PERIOD_TIME[period];
     const isAsst = person.kind === "assistant";
     let sent = 0;
     try {
@@ -130,7 +135,7 @@ export function MobileLeaveWizard({ open, onClose, me, today }: { open: boolean;
         return;
       }
       setConflicts(null);
-      setDone(`${person.name}・${type}・${summary}${period === "全天" ? "" : `（${period}）`}`);
+      setDone(`${person.name}・${type}・${summary}${periodLabel}`);
       toast({ title: `${type}已登記`, description: `${person.name} ${summary}` });
     } catch (e) {
       toast({ title: "登記失敗", description: e instanceof Error ? e.message : String(e), variant: "destructive" });
@@ -140,7 +145,7 @@ export function MobileLeaveWizard({ open, onClose, me, today }: { open: boolean;
     }
   };
 
-  const canNext = step === 0 ? !!person : step === 1 ? !!type : step === 2 ? true : dates.length > 0;
+  const canNext = step === 0 ? !!person : step === 1 ? !!type : step === 2 ? true : dates.length > 0 && !customBad;
   const next = () => { if (step < 3) setStep(step + 1); else void send(false); };
   const back = () => { if (conflicts) setConflicts(null); else if (step > 0) setStep(step - 1); else onClose(); };
 
@@ -318,13 +323,25 @@ export function MobileLeaveWizard({ open, onClose, me, today }: { open: boolean;
             </div>
             <div className="space-y-2">
               <div className="text-sm text-muted-foreground">時段</div>
-              <div className="grid grid-cols-3 gap-2" data-testid="ml-period">
-                {(["全天", "上午", "下午"] as const).map((p) => (
+              <div className="grid grid-cols-4 gap-2" data-testid="ml-period">
+                {(["全天", "上午", "下午", "其他"] as const).map((p) => (
                   <button key={p} type="button" onClick={() => setPeriod(p)} className={cn("h-11 rounded-2xl ring-1 font-medium", period === p ? "bg-primary text-primary-foreground ring-primary" : "bg-card ring-black/10 dark:ring-white/15")} data-testid={`ml-period-${p}`}>
-                    {p}<span className="block text-[10px] font-normal opacity-75 -mt-0.5">{PERIOD_TIME[p].join("–")}</span>
+                    {p === "其他" ? "其他時間" : p}<span className="block text-[10px] font-normal opacity-75 -mt-0.5">{p === "其他" ? "自己選" : PERIOD_TIME[p].join("–")}</span>
                   </button>
                 ))}
               </div>
+              {period === "其他" && (
+                <div className="rounded-2xl bg-card ring-1 ring-black/10 dark:ring-white/15 p-3 space-y-2" data-testid="ml-custom">
+                  <div className="flex items-center gap-2">
+                    <input type="time" step={600} value={custom[0]} onChange={(e) => setCustom([e.target.value, custom[1]])} className="flex-1 h-11 rounded-xl bg-muted px-3 text-base tabular-nums" aria-label="開始時間" data-testid="ml-custom-start" />
+                    <span className="text-muted-foreground">到</span>
+                    <input type="time" step={600} value={custom[1]} onChange={(e) => setCustom([custom[0], e.target.value])} className="flex-1 h-11 rounded-xl bg-muted px-3 text-base tabular-nums" aria-label="結束時間" data-testid="ml-custom-end" />
+                  </div>
+                  <div className={cn("text-xs", customBad ? "text-red-600" : "text-muted-foreground")}>
+                    {customBad ? "結束時間要晚於開始時間" : "選了多天的話，每天都是這個時段（各登記一筆）。"}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -339,7 +356,7 @@ export function MobileLeaveWizard({ open, onClose, me, today }: { open: boolean;
             {step === 3 && !conflicts && dates.length > 0 && (
               <div className="pb-2 text-sm" data-testid="ml-summary">
                 <span className="font-semibold">{person?.name}・{type}</span>
-                <span className="text-muted-foreground">・{summary}{period === "全天" ? "" : `（${period}）`}・{workdayCount} 個工作天</span>
+                <span className="text-muted-foreground">・{summary}{periodLabel}・{workdayCount} 個工作天</span>
               </div>
             )}
             <div className="flex gap-2">
