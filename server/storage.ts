@@ -22,6 +22,9 @@ import {
 import { db } from "./db";
 import { eq, desc, asc, and, gte, lte, or, ilike, sql, getTableColumns } from "drizzle-orm";
 
+// v2.45.1 「今天」以台灣時間（UTC+8）為準；原本用 UTC，台灣早上 8 點前會把昨天的請假也算進來
+const taiwanToday = () => new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+
 // HERMES 請假 API upsert 時會寫入的欄位（externalId 由方法參數決定，不在此列）
 export type LeaveUpsertData = {
   surveyorId: string;
@@ -387,8 +390,7 @@ export class DatabaseStorage implements IStorage {
     if (includePast) {
       return db.select().from(surveyorLeaves).orderBy(asc(surveyorLeaves.startDatetime));
     }
-    const today = new Date().toISOString().split('T')[0];
-    const todayStart = `${today} 00:00`;
+    const todayStart = `${taiwanToday()} 00:00`;
     return db.select().from(surveyorLeaves)
       .where(gte(surveyorLeaves.endDatetime, todayStart))
       .orderBy(asc(surveyorLeaves.startDatetime));
@@ -446,7 +448,7 @@ export class DatabaseStorage implements IStorage {
   }
   async getAssistantLeaves(includePast = false): Promise<AssistantLeave[]> {
     if (includePast) return db.select().from(assistantLeaves).orderBy(asc(assistantLeaves.startDatetime));
-    const todayStart = `${new Date().toISOString().split("T")[0]} 00:00`;
+    const todayStart = `${taiwanToday()} 00:00`;
     return db.select().from(assistantLeaves).where(gte(assistantLeaves.endDatetime, todayStart)).orderBy(asc(assistantLeaves.startDatetime));
   }
   async getAssistantLeave(id: string): Promise<AssistantLeave | undefined> {

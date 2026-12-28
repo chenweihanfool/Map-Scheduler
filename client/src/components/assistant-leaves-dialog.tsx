@@ -8,9 +8,11 @@ import { useUndoToast } from "@/lib/undo";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { useAssistants } from "@/lib/assistants";
+import { useToday } from "@/lib/use-today";
 import type { AssistantLeave, Surveyor } from "@shared/schema";
 
 // v2.45.0 點月曆「助理休 N」：列出今天以後所有助理請假，點到的那天排最上面，可以改時間或刪除
+// v2.45.1 其他日子分成「這天之後」與「今天到這天之前」兩區
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 const period = (l: AssistantLeave) => {
   const [sd, st] = l.startDatetime.split(" "), [ed, et] = l.endDatetime.split(" ");
@@ -23,11 +25,13 @@ export function AssistantLeavesDialog({ date, onClose, surveyors }: { date: stri
   const undoToast = useUndoToast();
   const [editing, setEditing] = useState<AssistantLeave | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const today = useToday();
 
   const covers = (l: AssistantLeave, d: string) => l.startDatetime.slice(0, 10) <= d && l.endDatetime.slice(0, 10) >= d;
-  const sorted = [...leaves].sort((a, b) => a.startDatetime.localeCompare(b.startDatetime));
+  const sorted = leaves.filter((l) => l.endDatetime.slice(0, 10) >= today).sort((a, b) => a.startDatetime.localeCompare(b.startDatetime));
   const onDay = date ? sorted.filter((l) => covers(l, date)) : [];
-  const others = sorted.filter((l) => !onDay.includes(l));
+  const after = date ? sorted.filter((l) => l.startDatetime.slice(0, 10) > date) : sorted;
+  const before = date ? sorted.filter((l) => l.endDatetime.slice(0, 10) < date) : [];
   const who = (l: AssistantLeave) => {
     const a = assistants.find((x) => x.id === l.assistantId), p = a?.surveyorId ? surveyors.find((s) => s.id === a.surveyorId)?.name : null;
     return p ? `${p}的助理` : "非固定";
@@ -79,10 +83,16 @@ export function AssistantLeavesDialog({ date, onClose, surveyors }: { date: stri
                 {onDay.length ? <ul className="space-y-1.5">{onDay.map((l) => <Row key={l.id} l={l} />)}</ul> : <div className="text-sm text-muted-foreground">這天沒有助理請假了。</div>}
               </section>
             )}
-            <section className="space-y-2">
-              <div className="text-sm font-semibold">其他日子（今天以後，{others.length}）</div>
-              {others.length ? <ul className="space-y-1.5">{others.map((l) => <Row key={l.id} l={l} />)}</ul> : <div className="text-sm text-muted-foreground">沒有其他助理請假。</div>}
+            <section className="space-y-2" data-testid="asst-leaves-after">
+              <div className="text-sm font-semibold">{date ? `${md(date)} 之後` : "今天以後"}（{after.length}）</div>
+              {after.length ? <ul className="space-y-1.5">{after.map((l) => <Row key={l.id} l={l} />)}</ul> : <div className="text-sm text-muted-foreground">沒有助理請假。</div>}
             </section>
+            {before.length > 0 && date && (
+              <section className="space-y-2" data-testid="asst-leaves-before">
+                <div className="text-sm font-semibold text-muted-foreground">今天到 {md(date)} 之前（{before.length}）</div>
+                <ul className="space-y-1.5">{before.map((l) => <Row key={l.id} l={l} />)}</ul>
+              </section>
+            )}
             <p className="text-xs text-muted-foreground">過去的助理請假在「請假管理」頁查看。</p>
           </div>
         )}
