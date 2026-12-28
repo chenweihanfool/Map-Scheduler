@@ -26,10 +26,18 @@ import { isPostponePending, involves, type SurveyCase, type Surveyor, type Syste
 import { useToast } from "@/hooks/use-toast";
 import { surveyorColorStyle } from "@/lib/surveyor-colors";
 
-const APP_VERSION = "v2.45.0";
-const RELEASE_DATE = "2026-12-24";
+const APP_VERSION = "v2.45.1";
+const RELEASE_DATE = "2026-12-28";
 
 const CHANGELOG: ChangelogRelease[] = [
+  {
+    version: "v2.45.1",
+    date: "2026-12-28",
+    items: [
+      "月曆「助理休 N」視窗：其他日子分成「這天之後」與「今天到這天之前」兩區，不再混在一起",
+      "修正台灣早上 8 點前，請假清單會把昨天的請假也列進來（「今天」改用台灣時間判斷）",
+    ],
+  },
   {
     version: "v2.45.0",
     date: "2026-12-24",
